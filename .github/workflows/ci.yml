@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout ggp-website
+        uses: actions/checkout@v4
+        with:
+          path: ggp-website
+
+      - name: Checkout ggp-repository
+        uses: actions/checkout@v4
+        with:
+          repository: ggp-org/ggp-repository
+          path: ggp-repository
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build and test @ggp/ui
+        run: |
+          npm --prefix ggp-website/packages/ggp-ui ci
+          npm --prefix ggp-website/packages/ggp-ui run build
+          npm --prefix ggp-website/packages/ggp-ui test
+
+      - name: Test and build ggp-website/web
+        run: |
+          npm --prefix ggp-website/web ci
+          npm --prefix ggp-website/web test
+          npm --prefix ggp-website/web run build
+
+      - name: UI copy audit
+        run: |
+          if rg -n -i --glob '!*.test.*' --glob '!**/identitySdk.ts' \
+            'google cloud|appengine|app engine|cloud run|cloud datastore|firebase|secret-manager|secret manager|apollo|bellerophon|games observed|retired.*email|⌘K|Ctrl-K' \
+            ggp-website/web/src ggp-website/packages/ggp-ui/src; then
+            echo "Banned internal/infra jargon found in UI copy."
+            exit 1
+          fi

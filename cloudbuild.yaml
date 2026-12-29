@@ -1,0 +1,12 @@
+steps:
+  - name: "node:22-slim"
+    id: "deploy-hosting"
+    entrypoint: "bash"
+    args:
+      - "-euo"
+      - "pipefail"
+      - "-c"
+      - |
+        npx -y firebase-tools@latest deploy --only hosting --project ggp-website-hrd --non-interactive
+options:
+  logging: CLOUD_LOGGING_ONLY

@@ -1,0 +1,8 @@
+.git/
+packages/
+war/
+src/
+web/node_modules/
+web/src/
+web/public/
+*.log
