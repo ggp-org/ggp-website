@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AlertBanner,
@@ -400,8 +400,7 @@ describe('Short-lived SWR client cache (cachedFetchJson)', () => {
         onUpdate: (fresh) => { updated = fresh; }
       });
       expect(staleImmediate.version).toBe(1);
-      await new Promise((r) => setTimeout(r, 15));
-      expect(updated).toEqual({ version: 2 });
+      await waitFor(() => expect(updated).toEqual({ version: 2 }));
 
       // Now expire both fresh & stale windows and simulate HTTP 429: should gracefully return cached v2
       await new Promise((r) => setTimeout(r, 5));
@@ -647,7 +646,7 @@ describe('HeaderAuthMenu', () => {
   });
 
   it('hydrates signed-in user across subdomains via SSO cookie session and clears session on sign out', async () => {
-    const { fireEvent, waitFor } = await import('@testing-library/react');
+    const { fireEvent } = await import('@testing-library/react');
     const { HeaderAuthMenu, GgpAuthProvider } = await import('../index.js');
 
     let cookieLoggedIn = true;
@@ -727,7 +726,6 @@ describe('HeaderAuthMenu', () => {
   });
 
   it('preserves login on transient /data/login errors and signs out only on explicit loggedIn=false', async () => {
-    const { waitFor } = await import('@testing-library/react');
     const { HeaderAuthMenu, GgpAuthProvider } = await import('../index.js');
 
     let mode: 'ok' | 'error' | 'loggedOut' = 'ok';
@@ -786,9 +784,11 @@ describe('HeaderAuthMenu', () => {
 
       // Simulate transient 503 when tab resumes — user must stay signed in
       mode = 'error';
+      const callsBefore = fetchMock.mock.calls.length;
       Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
-      await new Promise((r) => setTimeout(r, 30));
+      await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(callsBefore));
+      await new Promise((r) => setTimeout(r, 10));
       expect(
         screen.getByRole('button', { name: /Account menu for Sam Schreiber/i })
       ).toBeTruthy();

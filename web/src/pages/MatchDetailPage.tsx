@@ -448,15 +448,38 @@ export function MatchDetailPage() {
     };
   }, [closeShortcutsDialog]);
 
+  // Keep latest state/callbacks in a ref updated during render so the global keydown listener
+  // never misses keypresses in the window between React commit and passive effect flush.
+  const keyHandlerRef = useRef({
+    hasStates,
+    goFirst,
+    goPrev,
+    goNext,
+    goLast,
+    togglePlay,
+    toggleShortcutsDialog
+  });
+  keyHandlerRef.current = {
+    hasStates,
+    goFirst,
+    goPrev,
+    goNext,
+    goLast,
+    togglePlay,
+    toggleShortcutsDialog
+  };
+
   // Global keyboard shortcuts for match replay and '?' popup
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isEditableTarget(e.target)) return;
 
+      const h = keyHandlerRef.current;
+
       if (e.key === '?') {
         e.preventDefault();
-        toggleShortcutsDialog();
+        h.toggleShortcutsDialog();
         return;
       }
 
@@ -464,34 +487,34 @@ export function MatchDetailPage() {
         return;
       }
 
-      if (!hasStates) return;
+      if (!h.hasStates) return;
 
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        goPrev();
+        h.goPrev();
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        goNext();
+        h.goNext();
       } else if (e.key === 'Home' || e.key === 'f' || e.key === 'F' || e.key === '0') {
         e.preventDefault();
-        goFirst();
+        h.goFirst();
       } else if (e.key === 'End' || e.key === 'l' || e.key === 'L') {
         e.preventDefault();
-        goLast();
+        h.goLast();
       } else if (e.key === 'p' || e.key === 'P') {
         e.preventDefault();
-        togglePlay();
+        h.togglePlay();
       } else if (e.key === ' ' || e.code === 'Space') {
         if (e.target instanceof HTMLElement && e.target.closest('button, a, summary, input, select, textarea')) {
           return;
         }
         e.preventDefault();
-        togglePlay();
+        h.togglePlay();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hasStates, goFirst, goPrev, goNext, goLast, togglePlay, toggleShortcutsDialog]);
+  }, []);
 
   const refreshNow = async () => {
     if (!resolvedKey) return;
