@@ -303,9 +303,9 @@ export function HeaderAuthMenu({ onNavigate }: HeaderAuthMenuProps) {
 
             <div className="ggp-auth-popover-actions">
               <a
-                href="https://tiltyard.ggp.org/#players"
+                href="https://tiltyard.ggp.org/#players&mine=1"
                 className="ggp-auth-popover-link"
-                onClick={(e) => handleLinkNav('https://tiltyard.ggp.org/#players', e)}
+                onClick={(e) => handleLinkNav('https://tiltyard.ggp.org/#players&mine=1', e)}
               >
                 My Players
               </a>

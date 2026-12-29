@@ -713,6 +713,8 @@ describe('HeaderAuthMenu', () => {
       expect(accountBtn).toBeTruthy();
 
       fireEvent.click(accountBtn);
+      const myPlayersLink = await screen.findByRole('link', { name: 'My Players' });
+      expect(myPlayersLink.getAttribute('href')).toBe('https://tiltyard.ggp.org/#players&mine=1');
       const signOutBtn = await screen.findByRole('button', { name: 'Sign out' });
       fireEvent.click(signOutBtn);
 
