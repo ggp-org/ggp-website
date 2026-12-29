@@ -1261,52 +1261,169 @@ describe('Site search ranking signals', () => {
     expect(parsed.searchParams.has('bad key!')).toBe(false);
   });
 
-  it('AppShell renders header and footer File a bug links that refresh dynamically on interaction', async () => {
-    const { fireEvent } = await import('@testing-library/react');
+  it('AppShell renders header and footer File a bug buttons that open BugReportModal with prefilled context and dynamic GitHub fallback', async () => {
+    const { fireEvent, waitFor } = await import('@testing-library/react');
     const { AppShell } = await import('../index.js');
 
     let currentArea = 'Overview / Live Matches';
-    window.history.replaceState(null, '', '/initial');
+    window.history.replaceState(null, '', '/initial#overview');
 
-    const { container } = render(
-      <AppShell
-        activeSection="tiltyard"
-        bugReportRepo="ggp-org/ggp-tiltyard"
-        bugReportFields={() => ({ area: currentArea })}
-      >
-        <p>Tiltyard Content</p>
-      </AppShell>
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/bug-reports/challenge')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ token: 'tok.123', configured: false, maxScreenshots: 3, maxScreenshotBytes: 5242880 })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const { container } = render(
+        <AppShell
+          activeSection="tiltyard"
+          bugReportRepo="ggp-org/ggp-tiltyard"
+          bugReportFields={() => ({ area: currentArea })}
+          bugReportApiBaseUrl="https://bugapi.example"
+        >
+          <p>Tiltyard Content</p>
+        </AppShell>
+      );
+
+      const headerBugBtn = container.querySelector('header button.ggp-bug-trigger') as HTMLButtonElement;
+      const footerBugBtn = within(screen.getByRole('navigation', { name: 'Footer' })).getByRole('button', {
+        name: 'File a bug'
+      }) as HTMLButtonElement;
+
+      expect(headerBugBtn).not.toBeNull();
+      expect(footerBugBtn).not.toBeNull();
+
+      // Simulate SPA route & context change before clicking
+      window.history.replaceState(null, '', '/updated#play');
+      currentArea = 'Play a Match';
+      fireEvent.click(headerBugBtn);
+
+      const dialog = container.querySelector('dialog.ggp-bug-dialog') as HTMLDialogElement;
+      expect(dialog).not.toBeNull();
+      await waitFor(() => expect(dialog.hasAttribute('open')).toBe(true));
+
+      const areaSelect = within(dialog).getByLabelText('Area') as HTMLSelectElement;
+      expect(areaSelect.value).toBe('Play a Match');
+
+      // Fallback banner shown because configured === false
+      expect(await within(dialog).findByText(/not enabled yet/i)).toBeInTheDocument();
+
+      // Direct GitHub fallback reflects typed text and current URL
+      const whatField = within(dialog).getByLabelText(/What happened/i);
+      fireEvent.change(whatField, { target: { value: 'Move button stuck after step 4' } });
+
+      const ghFallbackLink = within(dialog).getByRole('link', { name: 'Open directly on GitHub' }) as HTMLAnchorElement;
+      const parsedGh = new URL(ghFallbackLink.href);
+      expect(parsedGh.origin + parsedGh.pathname).toBe('https://github.com/ggp-org/ggp-tiltyard/issues/new');
+      expect(parsedGh.searchParams.get('template')).toBe('bug_report.yml');
+      expect(parsedGh.searchParams.get('area')).toBe('Play a Match');
+      expect(parsedGh.searchParams.get('page_url')).toContain('/updated#play');
+      expect(parsedGh.searchParams.get('what_happened')).toContain('Move button stuck');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('BugReportModal submits multipart FormData with screenshot attach/remove and displays created issue link', async () => {
+    const { fireEvent, waitFor } = await import('@testing-library/react');
+    const { AppShell } = await import('../index.js');
+
+    let capturedBody: FormData | null = null;
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/bug-reports/challenge')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ token: 'signed-tok-1', configured: true })
+        };
+      }
+      if (url.endsWith('/api/bug-reports') && init?.method === 'POST') {
+        capturedBody = init.body as FormData;
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            issueNumber: 123,
+            issueUrl: 'https://github.com/ggp-org/ggp-website/issues/123',
+            repo: 'ggp-org/ggp-website',
+            screenshotCount: 1
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn().mockResolvedValue({ width: 800, height: 600, close: vi.fn() })
     );
 
-    const headerBugLink = container.querySelector('header a.ggp-bug-trigger') as HTMLAnchorElement;
-    const footerBugLink = within(screen.getByRole('navigation', { name: 'Footer' })).getByRole('link', {
-      name: 'File a bug'
-    }) as HTMLAnchorElement;
+    try {
+      const { container } = render(
+        <AppShell
+          activeSection="docs"
+          bugReportRepo="ggp-org/ggp-website"
+          bugReportFields={{ section: 'Docs' }}
+          bugReportApiBaseUrl="https://bugapi.example"
+        >
+          <p>Docs Content</p>
+        </AppShell>
+      );
 
-    expect(headerBugLink).not.toBeNull();
-    expect(headerBugLink).toHaveAttribute('target', '_blank');
-    expect(headerBugLink).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(footerBugLink).toHaveAttribute('target', '_blank');
-    expect(footerBugLink).toHaveAttribute('rel', 'noopener noreferrer');
+      fireEvent.click(container.querySelector('header button.ggp-bug-trigger') as HTMLButtonElement);
+      const dialog = container.querySelector('dialog.ggp-bug-dialog') as HTMLDialogElement;
+      await waitFor(() => expect(dialog.hasAttribute('open')).toBe(true));
 
-    const initialUrl = new URL(headerBugLink.href);
-    expect(initialUrl.origin + initialUrl.pathname).toBe('https://github.com/ggp-org/ggp-tiltyard/issues/new');
-    expect(initialUrl.searchParams.get('template')).toBe('bug_report.yml');
-    expect(initialUrl.searchParams.get('area')).toBe('Overview / Live Matches');
-    expect(initialUrl.searchParams.get('page_url')).toContain('/initial');
+      // Attach two valid PNG blobs, then remove the first one
+      const fileInput = dialog.querySelector('input[type="file"]') as HTMLInputElement;
+      const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]);
+      const file1 = new File([pngBytes], 'first.png', { type: 'image/png' });
+      const file2 = new File([pngBytes], 'second.png', { type: 'image/png' });
+      fireEvent.change(fileInput, { target: { files: [file1, file2] } });
 
-    // Simulate SPA route & context change without remounting AppShell
-    window.history.replaceState(null, '', '/updated#play');
-    currentArea = 'Play a Match';
-    fireEvent.pointerDown(headerBugLink);
-    fireEvent.focus(footerBugLink);
+      expect(await within(dialog).findByText('first.png')).toBeInTheDocument();
+      expect(within(dialog).getByText('second.png')).toBeInTheDocument();
 
-    const refreshedHeaderUrl = new URL(headerBugLink.href);
-    expect(refreshedHeaderUrl.searchParams.get('page_url')).toContain('/updated#play');
-    expect(refreshedHeaderUrl.searchParams.get('area')).toBe('Play a Match');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Remove first.png' }));
+      expect(within(dialog).queryByText('first.png')).not.toBeInTheDocument();
+      expect(within(dialog).getByText('second.png')).toBeInTheDocument();
 
-    const refreshedFooterUrl = new URL(footerBugLink.href);
-    expect(refreshedFooterUrl.searchParams.get('page_url')).toContain('/updated#play');
-    expect(refreshedFooterUrl.searchParams.get('area')).toBe('Play a Match');
+      fireEvent.change(within(dialog).getByLabelText(/What happened/i), {
+        target: { value: 'Broken link in the GDL documentation table.' }
+      });
+      fireEvent.change(within(dialog).getByLabelText(/Contact email/i), {
+        target: { value: 'user@example.org' }
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Submit bug report' }));
+
+      expect(await within(dialog).findByRole('link', { name: 'View issue #123 on GitHub' })).toHaveAttribute(
+        'href',
+        'https://github.com/ggp-org/ggp-website/issues/123'
+      );
+
+      expect(capturedBody).not.toBeNull();
+      const rawPayload = JSON.parse(String(capturedBody!.get('payload'))) as {
+        repo: string;
+        contactEmail: string;
+        challengeToken: string;
+        fields: { section?: string };
+      };
+      expect(rawPayload.repo).toBe('ggp-org/ggp-website');
+      expect(rawPayload.fields.section).toBe('Docs');
+      expect(rawPayload.contactEmail).toBe('user@example.org');
+      expect(rawPayload.challengeToken).toBe('signed-tok-1');
+      expect(capturedBody!.getAll('screenshots')).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

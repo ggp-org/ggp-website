@@ -11,6 +11,46 @@ export interface BugReportContext {
   fields?: Record<string, string | undefined>;
 }
 
+export interface BugReportModalOverrides {
+  repo?: GgpBugReportRepo;
+  title?: string;
+  whatHappened?: string;
+  fields?: Record<string, string | undefined>;
+}
+
+export const BUG_REPORT_API_ORIGIN = 'https://tiltyard.ggp.org';
+export const MAX_BUG_SCREENSHOTS = 3;
+export const MAX_BUG_SCREENSHOT_BYTES = 5 * 1024 * 1024;
+
+export const WEBSITE_BUG_SECTIONS = [
+  'Home',
+  'Matches / Match Detail',
+  'Players',
+  'Games / Kiosk',
+  'Docs',
+  'Search / Navigation',
+  'Sign-in / Account',
+  'Other'
+] as const;
+
+export const REPOSITORY_BUG_ISSUE_TYPES = [
+  'Ruleset / GDL',
+  'Board Visualization / Stylesheet',
+  'Match Replay',
+  'Catalog / Search',
+  'Other'
+] as const;
+
+export const TILTYARD_BUG_AREAS = [
+  'Play a Match',
+  'Players / Registration',
+  'Tournaments',
+  'Overview / Live Matches',
+  'Admin',
+  'Sign-in / Account',
+  'Other'
+] as const;
+
 const VALID_FIELD_KEY_RE = /^[a-z0-9_-]+$/i;
 
 function truncate(value: string, maxLen: number): string {

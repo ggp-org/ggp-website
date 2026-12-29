@@ -11,7 +11,14 @@ import {
 } from 'react';
 import { OmniSearchBar } from './OmniSearchBar.js';
 import { HeaderAuthMenu } from './HeaderAuthMenu.js';
-import { buildBugReportUrl, type GgpBugReportRepo } from '../bugReport.js';
+import {
+  BugReportModal,
+  BugReportModalContext
+} from './BugReportModal.js';
+import {
+  type BugReportModalOverrides,
+  type GgpBugReportRepo
+} from '../bugReport.js';
 
 export type GgpSection = 'home' | 'games' | 'matches' | 'players' | 'tiltyard' | 'docs';
 
@@ -41,6 +48,7 @@ export interface AppShellProps {
   authSlot?: ReactNode;
   bugReportRepo?: GgpBugReportRepo;
   bugReportFields?: Record<string, string | undefined> | (() => Record<string, string | undefined>);
+  bugReportApiBaseUrl?: string;
   footer?: ReactNode;
   children: ReactNode;
 }
@@ -177,6 +185,7 @@ export function AppShell({
   authSlot,
   bugReportRepo,
   bugReportFields,
+  bugReportApiBaseUrl,
   footer,
   children
 }: AppShellProps) {
@@ -185,6 +194,8 @@ export function AppShell({
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuFallbackOpen, setMenuFallbackOpen] = useState(false);
   const [openSubmenus, setOpenSubmenus] = useState<Record<string, boolean>>({});
+  const [bugModalOpen, setBugModalOpen] = useState(false);
+  const [bugModalOverrides, setBugModalOverrides] = useState<BugReportModalOverrides | null>(null);
 
   const supportsPopover = useMemoPopoverSupport();
   const menuId = useId();
@@ -208,19 +219,19 @@ export function AppShell({
 
   const navigate = useCallback((href: string) => Boolean(onNavigate?.(href)), [onNavigate]);
 
-  const resolveBugReportHref = useCallback(() => {
-    const fields = typeof bugReportFields === 'function' ? bugReportFields() : bugReportFields;
-    return buildBugReportUrl({ repo: bugReportRepo, fields });
-  }, [bugReportRepo, bugReportFields]);
+  const getDefaultBugFields = useCallback(() => {
+    return typeof bugReportFields === 'function' ? bugReportFields() : (bugReportFields ?? {});
+  }, [bugReportFields]);
 
-  const bugReportHref = resolveBugReportHref();
+  const openBugReportModal = useCallback((overrides?: BugReportModalOverrides) => {
+    setBugModalOverrides(overrides ?? null);
+    setBugModalOpen(true);
+  }, []);
 
-  const refreshBugHref = useCallback(
-    (e: React.SyntheticEvent<HTMLAnchorElement>) => {
-      e.currentTarget.href = resolveBugReportHref();
-    },
-    [resolveBugReportHref]
-  );
+  const closeBugReportModal = useCallback(() => {
+    setBugModalOpen(false);
+    setBugModalOverrides(null);
+  }, []);
 
   const closeAllSubmenus = useCallback(() => {
     for (const [key, ul] of Object.entries(submenuRefs.current)) {
@@ -619,8 +630,9 @@ export function AppShell({
   };
 
   return (
-    <SearchRegistrationContext.Provider value={{ registerHeroSearch, navigate }}>
-      <div className="ggp-shell">
+    <BugReportModalContext.Provider value={{ inProvider: true, openBugReportModal }}>
+      <SearchRegistrationContext.Provider value={{ registerHeroSearch, navigate }}>
+        <div className="ggp-shell">
         <a href="#main-content" className="ggp-skip-link">
           Skip to main content
         </a>
@@ -744,21 +756,16 @@ export function AppShell({
                   mobileSearchTriggerRef.current = el;
                 }}
               />
-              <a
+              <button
+                type="button"
                 className="ggp-bug-trigger"
-                href={bugReportHref}
-                target="_blank"
-                rel="noopener noreferrer"
                 aria-label="File a bug"
                 title="File a bug"
-                onPointerDown={refreshBugHref}
-                onFocus={refreshBugHref}
-                onContextMenu={refreshBugHref}
-                onClick={refreshBugHref}
+                onClick={() => openBugReportModal()}
               >
                 <BugIcon />
                 <span className="ggp-bug-label">File a bug</span>
-              </a>
+              </button>
               {authSlot !== undefined ? authSlot : <HeaderAuthMenu onNavigate={navigate} />}
             </div>
           </div>
@@ -814,23 +821,29 @@ export function AppShell({
                 <a href="https://github.com/ggp-org" target="_blank" rel="noopener noreferrer">
                   GitHub
                 </a>
-                <a
-                  href={bugReportHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onPointerDown={refreshBugHref}
-                  onFocus={refreshBugHref}
-                  onContextMenu={refreshBugHref}
-                  onClick={refreshBugHref}
+                <button
+                  type="button"
+                  className="ggp-footer-link-btn"
+                  onClick={() => openBugReportModal()}
                 >
                   File a bug
-                </a>
+                </button>
               </nav>
             </>
           )}
         </footer>
+
+        <BugReportModal
+          open={bugModalOpen}
+          onClose={closeBugReportModal}
+          defaultRepo={bugReportRepo}
+          getDefaultFields={getDefaultBugFields}
+          overrides={bugModalOverrides}
+          apiBaseUrl={bugReportApiBaseUrl}
+        />
       </div>
-    </SearchRegistrationContext.Provider>
+      </SearchRegistrationContext.Provider>
+    </BugReportModalContext.Provider>
   );
 }
 

@@ -1075,40 +1075,56 @@ describe('ggp-website SPA', () => {
     tiltyardPlayers.unmount();
   });
 
-  it('wires File a bug links in header, footer, and NotFoundPage targeting ggp-website with section context', async () => {
+  it('opens BugReportModal from header and footer on ggp-website with section context', async () => {
+    const { fireEvent } = await import('@testing-library/react');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ token: 'web-tok', configured: true })
+    }));
+
     const { container } = render(
       <MemoryRouter initialEntries={['/docs/']}>
         <App />
       </MemoryRouter>
     );
 
-    const headerBugLink = container.querySelector('header a.ggp-bug-trigger') as HTMLAnchorElement;
-    expect(headerBugLink).not.toBeNull();
-    expect(headerBugLink).toHaveAttribute('target', '_blank');
-    expect(headerBugLink).toHaveAttribute('rel', 'noopener noreferrer');
+    const headerBugBtn = container.querySelector('header button.ggp-bug-trigger') as HTMLButtonElement;
+    expect(headerBugBtn).not.toBeNull();
+    fireEvent.click(headerBugBtn);
 
-    const headerUrl = new URL(headerBugLink.href);
+    const dialog = container.querySelector('dialog.ggp-bug-dialog') as HTMLDialogElement;
+    await waitFor(() => expect(dialog.hasAttribute('open')).toBe(true));
+    expect((within(dialog).getByLabelText('Section') as HTMLSelectElement).value).toBe('Docs');
+
+    const ghLink = within(dialog).getByRole('link', { name: 'Open directly on GitHub' }) as HTMLAnchorElement;
+    const headerUrl = new URL(ghLink.href);
     expect(headerUrl.origin + headerUrl.pathname).toBe('https://github.com/ggp-org/ggp-website/issues/new');
     expect(headerUrl.searchParams.get('template')).toBe('bug_report.yml');
     expect(headerUrl.searchParams.get('section')).toBe('Docs');
 
-    const footerBugLink = within(screen.getByRole('navigation', { name: 'Footer' })).getByRole('link', {
+    const footerBugBtn = within(screen.getByRole('navigation', { name: 'Footer' })).getByRole('button', {
       name: 'File a bug'
-    }) as HTMLAnchorElement;
-    expect(new URL(footerBugLink.href).origin + new URL(footerBugLink.href).pathname).toBe(
-      'https://github.com/ggp-org/ggp-website/issues/new'
-    );
+    });
+    expect(footerBugBtn).toBeInTheDocument();
   });
 
-  it('includes File a bug link on NotFoundPage and prefills error summary on RouteErrorBoundary crashes', async () => {
+  it('opens BugReportModal from NotFoundPage and prefills error summary on RouteErrorBoundary crashes', async () => {
+    const { fireEvent } = await import('@testing-library/react');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ token: 'web-tok-2', configured: true })
+    }));
+
     const notFound = render(
       <MemoryRouter initialEntries={['/does-not-exist-bug-test']}>
         <App />
       </MemoryRouter>
     );
-    const mainBugLink = within(screen.getByRole('main')).getByRole('link', { name: 'File a bug' }) as HTMLAnchorElement;
-    expect(mainBugLink).toHaveAttribute('target', '_blank');
-    expect(new URL(mainBugLink.href).searchParams.get('template')).toBe('bug_report.yml');
+    fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'File a bug' }));
+    const nfDialog = notFound.container.querySelector('dialog.ggp-bug-dialog') as HTMLDialogElement;
+    await waitFor(() => expect(nfDialog.hasAttribute('open')).toBe(true));
     notFound.unmount();
 
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -1118,17 +1134,24 @@ describe('ggp-website SPA', () => {
     });
 
     try {
-      render(
+      const crashView = render(
         <MemoryRouter initialEntries={['/']}>
           <App />
         </MemoryRouter>
       );
 
       expect(await screen.findByRole('heading', { level: 1, name: 'Something went wrong' })).toBeInTheDocument();
-      const crashBugLink = within(screen.getByRole('main')).getByRole('link', { name: 'File a bug' }) as HTMLAnchorElement;
-      const crashUrl = new URL(crashBugLink.href);
+      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'File a bug' }));
+
+      const crashDialog = crashView.container.querySelector('dialog.ggp-bug-dialog') as HTMLDialogElement;
+      await waitFor(() => expect(crashDialog.hasAttribute('open')).toBe(true));
+      expect((within(crashDialog).getByLabelText(/What happened/i) as HTMLTextAreaElement).value).toContain(
+        'TypeError: Simulated crash boom'
+      );
+      const crashUrl = new URL(
+        (within(crashDialog).getByRole('link', { name: 'Open directly on GitHub' }) as HTMLAnchorElement).href
+      );
       expect(crashUrl.origin + crashUrl.pathname).toBe('https://github.com/ggp-org/ggp-website/issues/new');
-      expect(crashUrl.searchParams.get('template')).toBe('bug_report.yml');
       expect(crashUrl.searchParams.get('what_happened')).toContain('TypeError: Simulated crash boom');
     } finally {
       consoleSpy.mockRestore();

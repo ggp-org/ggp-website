@@ -2307,3 +2307,295 @@ a:hover {
   }
 }
 
+.ggp-footer-links .ggp-footer-link-btn {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ggp-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ggp-footer-links .ggp-footer-link-btn:hover {
+  color: var(--ggp-accent);
+  text-decoration: underline;
+}
+
+.ggp-footer-links .ggp-footer-link-btn:focus-visible {
+  outline: 2px solid var(--ggp-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* Native Modal Bug Report Dialog */
+.ggp-bug-dialog {
+  padding: 0;
+  inline-size: min(560px, calc(100vw - 1.5rem));
+  max-block-size: min(90dvh, 860px);
+  overflow: auto;
+  border: 1px solid var(--ggp-border);
+  border-radius: var(--ggp-radius-md);
+  background: var(--ggp-surface);
+  color: var(--ggp-text);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);
+}
+
+.ggp-bug-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.ggp-bug-dialog::backdrop {
+  background: rgba(5, 8, 16, 0.72);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.ggp-bug-dialog-inner {
+  padding: 1.25rem;
+}
+
+.ggp-bug-dialog-title {
+  margin: 0;
+  font-size: 1.18rem;
+  font-weight: 700;
+}
+
+.ggp-bug-subtitle a,
+.ggp-bug-fallback-banner a {
+  color: var(--ggp-accent);
+  font-weight: 600;
+}
+
+.ggp-bug-fallback-banner {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+  line-height: 1.45;
+}
+
+.ggp-bug-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.ggp-bug-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 560px) {
+  .ggp-bug-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ggp-bug-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.ggp-bug-field label,
+.ggp-bug-label-text {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ggp-text-muted);
+}
+
+.ggp-bug-field input,
+.ggp-bug-field textarea,
+.ggp-bug-field select {
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: 0.52rem 0.68rem;
+  border: 1px solid var(--ggp-border);
+  border-radius: var(--ggp-radius-sm);
+  background: var(--ggp-bg);
+  color: var(--ggp-text);
+  font: inherit;
+  font-size: max(1rem, 0.92rem);
+}
+
+.ggp-bug-field textarea {
+  resize: vertical;
+  min-block-size: 4.5rem;
+}
+
+.ggp-bug-field input:focus-visible,
+.ggp-bug-field textarea:focus-visible,
+.ggp-bug-field select:focus-visible {
+  outline: 2px solid var(--ggp-accent);
+  outline-offset: 1px;
+}
+
+.ggp-bug-field input:user-invalid,
+.ggp-bug-field textarea:user-invalid {
+  border-color: rgba(248, 113, 113, 0.8);
+}
+
+.ggp-bug-dropzone {
+  border: 1px dashed var(--ggp-border);
+  border-radius: var(--ggp-radius-sm);
+  background: rgba(255, 255, 255, 0.02);
+  padding: 0.7rem;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ggp-bug-dropzone.is-drag-active {
+  border-color: var(--ggp-accent);
+  background: rgba(96, 165, 250, 0.08);
+}
+
+.ggp-bug-shot-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ggp-bug-shot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.84rem;
+  padding: 0.42rem 0.72rem;
+}
+
+.ggp-bug-hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  color: var(--ggp-text-muted);
+  line-height: 1.4;
+}
+
+.ggp-bug-field-error {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  color: #fca5a5;
+}
+
+.ggp-bug-thumbs {
+  list-style: none;
+  margin: 0.65rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 0.55rem;
+}
+
+.ggp-bug-thumb {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  border: 1px solid var(--ggp-border-subtle);
+  border-radius: var(--ggp-radius-sm);
+  background: var(--ggp-bg);
+  padding: 0.35rem;
+}
+
+.ggp-bug-thumb-img {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #0a0b0e;
+}
+
+.ggp-bug-thumb-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.72rem;
+  color: var(--ggp-text-muted);
+}
+
+.ggp-bug-thumb-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ggp-bug-thumb-size {
+  flex-shrink: 0;
+}
+
+.ggp-bug-thumb-remove {
+  appearance: none;
+  border: 1px solid var(--ggp-border);
+  border-radius: 4px;
+  background: transparent;
+  color: #fca5a5;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 0.22rem 0.45rem;
+  cursor: pointer;
+}
+
+.ggp-bug-thumb-remove:hover {
+  background: rgba(220, 38, 38, 0.14);
+}
+
+.ggp-bug-details {
+  border: 1px solid var(--ggp-border-subtle);
+  border-radius: var(--ggp-radius-sm);
+  padding: 0.55rem 0.7rem;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.ggp-bug-details summary {
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ggp-text-muted);
+}
+
+.ggp-bug-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  margin-block-start: 0.7rem;
+}
+
+.ggp-bug-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  margin-block-start: 0.25rem;
+}
+
+.ggp-bug-submit-btn {
+  background: var(--ggp-accent);
+  border-color: var(--ggp-accent);
+  color: var(--ggp-accent-contrast);
+  font-weight: 600;
+}
+
+.ggp-bug-submit-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.ggp-bug-success {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.35rem 0;
+}
+
+.ggp-bug-success-title {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.5;
+}
+
+.ggp-bug-success-meta {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ggp-text-muted);
+}

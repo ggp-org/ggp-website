@@ -122,9 +122,30 @@ export {
   type CachedFetchOptions
 } from './cache/cachedFetch.js';
 export {
+  BUG_REPORT_API_ORIGIN,
+  MAX_BUG_SCREENSHOTS,
+  MAX_BUG_SCREENSHOT_BYTES,
+  REPOSITORY_BUG_ISSUE_TYPES,
+  TILTYARD_BUG_AREAS,
+  WEBSITE_BUG_SECTIONS,
   buildBugReportUrl,
   formatBugReportEnvironment,
   inferBugReportRepo,
   type BugReportContext,
+  type BugReportModalOverrides,
   type GgpBugReportRepo
 } from './bugReport.js';
+export {
+  BugScreenshotCancelledError,
+  canCaptureTab,
+  captureCurrentTabScreenshot,
+  reencodeScreenshotFile,
+  type AttachedBugScreenshot
+} from './bugScreenshot.js';
+export {
+  BugReportModal,
+  BugReportModalContext,
+  useBugReportModal,
+  type BugReportModalContextValue,
+  type BugReportModalProps
+} from './components/BugReportModal.js';

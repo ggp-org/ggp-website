@@ -1,6 +1,6 @@
 import { Component, Suspense, lazy, useCallback, type ErrorInfo, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AppShell, buildBugReportUrl, type GgpSection } from '@ggp/ui';
+import { AppShell, buildBugReportUrl, useBugReportModal, type BugReportModalOverrides, type GgpSection } from '@ggp/ui';
 import { HomePage } from './pages/HomePage.js';
 
 const MatchesPage = lazy(() => import('./pages/MatchesPage.js').then((m) => ({ default: m.MatchesPage })));
@@ -32,6 +32,27 @@ function bugSectionFromPath(pathname: string): string | undefined {
   return undefined;
 }
 
+function FileBugActionButton({ overrides }: { overrides?: BugReportModalOverrides }) {
+  const { inProvider, openBugReportModal } = useBugReportModal();
+  if (inProvider) {
+    return (
+      <button type="button" className="ggp-btn" onClick={() => openBugReportModal(overrides)}>
+        File a bug
+      </button>
+    );
+  }
+  const fallbackHref = buildBugReportUrl({
+    repo: overrides?.repo ?? 'ggp-org/ggp-website',
+    whatHappened: overrides?.whatHappened,
+    fields: overrides?.fields
+  });
+  return (
+    <a className="ggp-btn" href={fallbackHref} target="_blank" rel="noopener noreferrer">
+      File a bug
+    </a>
+  );
+}
+
 function toSpaPath(href: string): string | null {
   try {
     const parsed = new URL(href, 'https://www.ggp.org');
@@ -61,7 +82,6 @@ function RouteFallback() {
 }
 
 function NotFoundPage() {
-  const bugReportHref = buildBugReportUrl({ repo: 'ggp-org/ggp-website' });
   return (
     <section className="ggp-card ggp-stack" style={{ maxWidth: '38rem', margin: '2rem auto', textAlign: 'center' }}>
       <h1 style={{ margin: 0 }}>Page Not Found</h1>
@@ -75,7 +95,7 @@ function NotFoundPage() {
         <Link className="ggp-btn" to="/view/tiltyard/players/">Players</Link>
         <a className="ggp-btn" href="https://tiltyard.ggp.org/">Tiltyard</a>
         <Link className="ggp-btn" to="/docs/">Docs</Link>
-        <a className="ggp-btn" href={bugReportHref} target="_blank" rel="noopener noreferrer">File a bug</a>
+        <FileBugActionButton overrides={{ repo: 'ggp-org/ggp-website' }} />
       </div>
     </section>
   );
@@ -107,13 +127,13 @@ class RouteErrorBoundary extends Component<{ children: ReactNode; resetKey: stri
 
   render() {
     if (this.state.hasError) {
-      const bugReportHref = buildBugReportUrl({
+      const overrides: BugReportModalOverrides = {
         repo: 'ggp-org/ggp-website',
         whatHappened: `Unexpected page error: ${this.state.errorMessage}`,
         fields: {
-          section: bugSectionFromPath(typeof window !== 'undefined' ? window.location.pathname : '')
+          section: bugSectionFromPath(this.props.resetKey)
         }
-      });
+      };
       return (
         <section className="ggp-card ggp-stack" style={{ maxWidth: '38rem', margin: '2rem auto', textAlign: 'center' }}>
           <h1 style={{ margin: 0 }}>Something went wrong</h1>
@@ -129,9 +149,7 @@ class RouteErrorBoundary extends Component<{ children: ReactNode; resetKey: stri
               Try again
             </button>
             <Link className="ggp-btn" to="/">Go home</Link>
-            <a className="ggp-btn" href={bugReportHref} target="_blank" rel="noopener noreferrer">
-              File a bug
-            </a>
+            <FileBugActionButton overrides={overrides} />
           </div>
         </section>
       );
