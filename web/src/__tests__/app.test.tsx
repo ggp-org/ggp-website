@@ -405,6 +405,7 @@ describe('ggp-website SPA', () => {
   });
 
   it('renders LivePage with real game names from filterActive without falling back to Active Match', async () => {
+    const now = Date.now();
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/query/filterActive,recent,')) {
@@ -419,7 +420,7 @@ describe('ggp-website SPA', () => {
                 gameMetaURL: 'https://games.ggp.org/base/games/hexPie/v0/',
                 playerNamesFromHost: ['Webplayer-2', 'Webplayer-1'],
                 moveCount: 62,
-                startTime: 1700000000000
+                startTime: now - 60_000
               },
               {
                 matchURL: 'https://matches.ggp.org/matches/fa54c96d9ab87b02636160d0908185a5fa3b731b/',
@@ -427,7 +428,7 @@ describe('ggp-website SPA', () => {
                 gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
                 playerNamesFromHost: ['Webplayer-3', 'Webplayer-2'],
                 moveCount: 54,
-                startTime: 1699990000000
+                startTime: now - 120_000
               }
             ]
           })
@@ -447,7 +448,45 @@ describe('ggp-website SPA', () => {
     expect(screen.queryByText('Active Match')).not.toBeInTheDocument();
   });
 
+  it('hides abandoned matches on LivePage and shows a friendly empty state when none are ongoing', async () => {
+    const stale = Date.now() - 4 * 60 * 60 * 1000;
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/query/filterActive,recent,')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            queryMatches: [
+              {
+                matchURL: 'https://matches.ggp.org/matches/cd8d3bab9672d11eb3396401abdd3e2dc68e8b4e/',
+                matchId: 'tiltyard.hexPie.1',
+                gameMetaURL: 'https://games.ggp.org/base/games/hexPie/v0/',
+                playerNamesFromHost: ['Webplayer-2', 'Webplayer-1'],
+                moveCount: 62,
+                startTime: stale
+              }
+            ]
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    render(
+      <MemoryRouter initialEntries={['/view/tiltyard/live/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByText('No ongoing matches right now')).toBeInTheDocument());
+    expect(screen.queryByText('Hex Pie')).not.toBeInTheDocument();
+    expect(screen.queryByText('Abandoned')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Play a match/i })).toBeInTheDocument();
+  });
+
   it('hydrates missing game names from matches.ggp.org when falling back to filterActiveSet', async () => {
+    const now = Date.now();
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/query/filterActive,recent,')) {
@@ -476,7 +515,7 @@ describe('ggp-website SPA', () => {
             gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
             playerNamesFromHost: ['Webplayer-3', 'Webplayer-2'],
             moves: [['a', 'b'], ['c', 'd']],
-            startTime: 1699990000000
+            startTime: now - 60_000
           })
         };
       }

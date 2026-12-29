@@ -6,7 +6,6 @@ import {
   StatusBadge,
   cachedFetchJson,
   extractMatchKeyFromUrl,
-  getMatchLifecycleStatus,
   isMatchInProgress,
   isTiltyardHost,
   usePlayerActivityMap
@@ -179,24 +178,27 @@ export function LivePage() {
     };
   }, [hostHash, recentUrl]);
 
-  const activeCount = rows.filter((r) => !r.meta || isMatchInProgress(r.meta)).length;
+  const liveRows = rows.filter((r) => !r.meta || isMatchInProgress(r.meta));
+  const activeCount = liveRows.length;
+  const hostLabel = resolveHostLabel(host);
+  const isTiltyard = isTiltyardHost(hostHash);
 
   return (
     <div className="ggp-stack ggp-viewer-page">
       <div className="ggp-viewer-head">
         <div className="ggp-viewer-title-wrap">
           <h1>
-            <span className="ggp-viewer-host-prefix">{resolveHostLabel(host)} </span>
+            <span className="ggp-viewer-host-prefix">{hostLabel} </span>
             Live
           </h1>
           <p className="ggp-viewer-subtitle">
-            Matches currently active over the last 6 hours.
+            Ongoing matches with activity in the last 2 hours.
           </p>
         </div>
         <div className="ggp-viewer-controls">
           <StatusBadge
             tone={loading || activeCount > 0 ? 'info' : 'neutral'}
-            label={loading ? 'Checking…' : `${activeCount} active`}
+            label={loading ? 'Checking…' : `${activeCount} ongoing`}
           />
           <HostSelector host={host} section="live" />
         </div>
@@ -205,112 +207,121 @@ export function LivePage() {
       <ViewerSubnav host={host} active="live" />
       {error ? <AlertBanner tone="danger">{error}</AlertBanner> : null}
 
-      <div className="ggp-live-table">
-        <DataTable<LiveRow>
-          caption={`Currently active matches for ${resolveHostLabel(host)} (${rows.length})`}
-          rows={rows}
-          rowKey={(r) => r.url}
-          loading={loading && rows.length === 0}
-          emptyMessage="No active matches right now."
-          columns={[
-            {
-              key: 'match',
-              header: 'Match',
-              isRowHeader: true,
-              render: (r) => {
-                const gameTitle = r.meta?.gameMetaURL
-                  ? formatGameKey(r.meta.gameMetaURL)
-                  : 'Active Match';
-                const shortId = shortMatchId(r.matchKey);
-                const movesText =
-                  typeof r.meta?.moveCount === 'number'
-                    ? `${r.meta.moveCount} ${r.meta.moveCount === 1 ? 'move' : 'moves'}`
-                    : null;
-                const abandoned = Boolean(r.meta && getMatchLifecycleStatus(r.meta) === 'abandoned');
-                return (
-                  <div className="ggp-match-primary">
-                    <div className="ggp-match-game-line">
-                      <Link
-                        className="ggp-match-game-link"
-                        to={`/view/${host}/matches/${encodeURIComponent(r.matchKey)}/`}
-                      >
-                        {gameTitle}
-                      </Link>
-                      {shortId ? (
-                        <span className="ggp-match-id" title={`Match ID: ${r.matchKey}`}>
-                          #{shortId}
-                        </span>
-                      ) : null}
-                      {abandoned ? (
-                        <span className="ggp-match-mobile-pill is-abandoned">Abandoned</span>
-                      ) : (
+      {!loading && !error && liveRows.length === 0 ? (
+        <section className="ggp-card ggp-live-empty" aria-live="polite" style={{ textAlign: 'center', padding: '2.25rem 1.25rem' }}>
+          <h2 style={{ margin: '0 0 0.45rem', fontSize: '1.1rem' }}>No ongoing matches right now</h2>
+          <p style={{ margin: '0 auto 1.1rem', maxWidth: '34rem', color: 'var(--ggp-text-muted)', fontSize: '0.92rem' }}>
+            {isTiltyard
+              ? 'New automated matches start on Tiltyard every 10 minutes, or you can jump into an interactive match anytime.'
+              : `There are no matches currently in progress on ${hostLabel}.`}
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
+            {isTiltyard ? (
+              <a className="ggp-btn ggp-btn-primary" href="https://tiltyard.ggp.org/#play">
+                Play a match
+              </a>
+            ) : null}
+            <Link className="ggp-btn" to={`/view/${host}/matches/`}>
+              Browse recent matches
+            </Link>
+          </div>
+        </section>
+      ) : (
+        <div className="ggp-live-table">
+          <DataTable<LiveRow>
+            caption={`Ongoing matches for ${hostLabel} (${liveRows.length})`}
+            rows={liveRows}
+            rowKey={(r) => r.url}
+            loading={loading && liveRows.length === 0}
+            emptyMessage="No ongoing matches right now."
+            columns={[
+              {
+                key: 'match',
+                header: 'Match',
+                isRowHeader: true,
+                render: (r) => {
+                  const gameTitle = r.meta?.gameMetaURL
+                    ? formatGameKey(r.meta.gameMetaURL)
+                    : 'Active Match';
+                  const shortId = shortMatchId(r.matchKey);
+                  const movesText =
+                    typeof r.meta?.moveCount === 'number'
+                      ? `${r.meta.moveCount} ${r.meta.moveCount === 1 ? 'move' : 'moves'}`
+                      : null;
+                  return (
+                    <div className="ggp-match-primary">
+                      <div className="ggp-match-game-line">
+                        <Link
+                          className="ggp-match-game-link"
+                          to={`/view/${host}/matches/${encodeURIComponent(r.matchKey)}/`}
+                        >
+                          {gameTitle}
+                        </Link>
+                        {shortId ? (
+                          <span className="ggp-match-id" title={`Match ID: ${r.matchKey}`}>
+                            #{shortId}
+                          </span>
+                        ) : null}
                         <span className="ggp-match-mobile-pill is-progress">In progress</span>
-                      )}
+                      </div>
+                      <div className="ggp-match-mobile-sub">
+                        <span className="ggp-match-mobile-players">
+                          {r.meta ? renderPlayersList(r.meta, playerActivity, hostHash) : `Match ${r.matchKey.slice(0, 12)}`}
+                        </span>
+                        {movesText ? <span className="ggp-match-mobile-moves">· {movesText}</span> : null}
+                      </div>
                     </div>
-                    <div className="ggp-match-mobile-sub">
-                      <span className="ggp-match-mobile-players">
-                        {r.meta ? renderPlayersList(r.meta, playerActivity, hostHash) : `Match ${r.matchKey.slice(0, 12)}`}
-                      </span>
-                      {movesText ? <span className="ggp-match-mobile-moves">· {movesText}</span> : null}
-                    </div>
-                  </div>
-                );
+                  );
+                }
+              },
+              {
+                key: 'players',
+                header: 'Players',
+                render: (r) =>
+                  r.meta ? (
+                    <span className="ggp-match-players-cell">{renderPlayersList(r.meta, playerActivity, hostHash)}</span>
+                  ) : (
+                    <span className="ggp-mono">{r.matchKey.slice(0, 14)}…</span>
+                  )
+              },
+              {
+                key: 'moves',
+                header: 'Moves',
+                align: 'end',
+                render: (r) => (typeof r.meta?.moveCount === 'number' ? String(r.meta.moveCount) : '—')
+              },
+              {
+                key: 'status',
+                header: 'Status',
+                render: () => <StatusBadge tone="info" label="In progress" />
+              },
+              {
+                key: 'started',
+                header: 'Started',
+                align: 'end',
+                headerLabel: (
+                  <>
+                    <span className="ggp-match-desktop-val">Started</span>
+                    <span className="ggp-match-mobile-val" aria-hidden="true">When</span>
+                  </>
+                ),
+                render: (r) => {
+                  const t = formatMatchTime(r.meta?.startTime);
+                  return (
+                    <time
+                      dateTime={r.meta?.startTime ? new Date(r.meta.startTime).toISOString() : undefined}
+                      title={t.title}
+                    >
+                      <span className="ggp-match-desktop-val">{t.full}</span>
+                      <span className="ggp-match-mobile-val">{t.short}</span>
+                    </time>
+                  );
+                }
               }
-            },
-            {
-              key: 'players',
-              header: 'Players',
-              render: (r) =>
-                r.meta ? (
-                  <span className="ggp-match-players-cell">{renderPlayersList(r.meta, playerActivity, hostHash)}</span>
-                ) : (
-                  <span className="ggp-mono">{r.matchKey.slice(0, 14)}…</span>
-                )
-            },
-            {
-              key: 'moves',
-              header: 'Moves',
-              align: 'end',
-              render: (r) => (typeof r.meta?.moveCount === 'number' ? String(r.meta.moveCount) : '—')
-            },
-            {
-              key: 'status',
-              header: 'Status',
-              render: (r) => {
-                const abandoned = Boolean(r.meta && getMatchLifecycleStatus(r.meta) === 'abandoned');
-                return abandoned ? (
-                  <StatusBadge tone="neutral" label="Abandoned" />
-                ) : (
-                  <StatusBadge tone="info" label="In progress" />
-                );
-              }
-            },
-            {
-              key: 'started',
-              header: 'Started',
-              align: 'end',
-              headerLabel: (
-                <>
-                  <span className="ggp-match-desktop-val">Started</span>
-                  <span className="ggp-match-mobile-val" aria-hidden="true">When</span>
-                </>
-              ),
-              render: (r) => {
-                const t = formatMatchTime(r.meta?.startTime);
-                return (
-                  <time
-                    dateTime={r.meta?.startTime ? new Date(r.meta.startTime).toISOString() : undefined}
-                    title={t.title}
-                  >
-                    <span className="ggp-match-desktop-val">{t.full}</span>
-                    <span className="ggp-match-mobile-val">{t.short}</span>
-                  </time>
-                );
-              }
-            }
-          ]}
-        />
-      </div>
+            ]}
+          />
+        </div>
+      )}
     </div>
   );
 }
