@@ -87,7 +87,7 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #fde68a;
-  background: rgba(15, 23, 42, 0.56);
+  background: rgba(14, 15, 20, 0.56);
   border: 1px solid rgba(251, 191, 36, 0.42);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -148,7 +148,7 @@
 }
 
 .ggp-cta-secondary {
-  background: rgba(15, 23, 42, 0.5);
+  background: rgba(14, 15, 20, 0.5);
   border: 1px solid rgba(255, 255, 255, 0.36);
   color: #f8fafc;
   backdrop-filter: blur(10px);
@@ -156,7 +156,7 @@
 }
 
 .ggp-cta-secondary:hover {
-  background: rgba(15, 23, 42, 0.74);
+  background: rgba(14, 15, 20, 0.74);
   border-color: rgba(255, 255, 255, 0.65);
   color: #ffffff;
 }
@@ -170,7 +170,7 @@
 .ggp-glass-stat {
   padding: 1rem 1.15rem;
   border-radius: var(--ggp-radius-lg);
-  background: rgba(15, 23, 42, 0.52);
+  background: rgba(14, 15, 20, 0.52);
   border: 1px solid rgba(255, 255, 255, 0.2);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -290,7 +290,7 @@
 .ggp-link-card:hover {
   border-color: var(--ggp-accent);
   transform: translateY(-1px);
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 8px 20px rgba(14, 15, 20, 0.08);
 }
 
 .ggp-link-card h2,
@@ -1187,7 +1187,7 @@ dialog.ggp-shortcuts-dialog::backdrop {
   inline-size: 100%;
   block-size: 0.62rem;
   border-radius: 999px;
-  background: rgba(51, 65, 85, 0.55);
+  background: rgba(45, 48, 57, 0.65);
   overflow: hidden;
 }
 
