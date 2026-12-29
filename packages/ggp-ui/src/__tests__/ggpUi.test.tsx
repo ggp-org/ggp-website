@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AlertBanner,
   DataTable,
   SandboxedBoardFrame,
   SandboxedLogFrame,
@@ -166,6 +167,41 @@ describe('Sandboxed iframe components and UI primitives', () => {
     expect(screen.getByText('Healthy')).toBeInTheDocument();
     expect(screen.getByText('✓')).toBeInTheDocument();
     void vi;
+  });
+
+  it('omits the info icon on blue StatusBadge and AlertBanner while keeping other tone symbols', () => {
+    const { container } = render(
+      <>
+        <StatusBadge tone="info" label="In progress" />
+        <StatusBadge tone="success" label="Done" />
+        <StatusBadge tone="warning" label="Caution" />
+        <StatusBadge tone="danger" label="Failed" />
+        <AlertBanner tone="info">Loading…</AlertBanner>
+        <AlertBanner tone="success">Saved</AlertBanner>
+        <AlertBanner tone="warning">Heads up</AlertBanner>
+        <AlertBanner tone="danger">Error</AlertBanner>
+      </>
+    );
+
+    expect(container.textContent).not.toContain('ℹ');
+
+    const infoBadge = container.querySelector('.ggp-badge-info');
+    expect(infoBadge).not.toBeNull();
+    expect(infoBadge?.textContent).toBe('In progress');
+    expect(infoBadge?.querySelectorAll('span')).toHaveLength(1);
+    expect(infoBadge?.querySelector('[aria-hidden="true"]')).toBeNull();
+
+    const infoAlert = container.querySelector('.ggp-alert-info');
+    expect(infoAlert).not.toBeNull();
+    expect(infoAlert?.textContent).toBe('Loading…');
+    expect(infoAlert?.querySelector('[aria-hidden="true"]')).toBeNull();
+
+    expect(container.querySelector('.ggp-badge-success')?.textContent).toBe('✓Done');
+    expect(container.querySelector('.ggp-badge-warning')?.textContent).toBe('⚠Caution');
+    expect(container.querySelector('.ggp-badge-danger')?.textContent).toBe('✕Failed');
+    expect(container.querySelector('.ggp-alert-success')?.textContent).toBe('✓Saved');
+    expect(container.querySelector('.ggp-alert-warning')?.textContent).toBe('⚠Heads up');
+    expect(container.querySelector('.ggp-alert-danger')?.textContent).toBe('✕Error');
   });
 
   it('renders unified AppShell header with knight badge, inline / search, dark-only theme, Docs dropdown, and timeless footer', async () => {

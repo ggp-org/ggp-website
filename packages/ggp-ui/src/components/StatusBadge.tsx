@@ -1,10 +1,9 @@
 export type StatusTone = 'success' | 'warning' | 'danger' | 'info';
 
-const TONE_SYMBOLS: Record<StatusTone, string> = {
+const TONE_SYMBOLS: Partial<Record<StatusTone, string>> = {
   success: '✓',
   warning: '⚠',
-  danger: '✕',
-  info: 'ℹ'
+  danger: '✕'
 };
 
 export interface StatusBadgeProps {
@@ -13,12 +12,13 @@ export interface StatusBadgeProps {
 }
 
 /**
- * Displays state with both icon symbol and text label (never color alone).
+ * Displays state with text label and icon symbol for success, warning, and danger tones.
  */
 export function StatusBadge({ tone, label }: StatusBadgeProps) {
+  const symbol = TONE_SYMBOLS[tone];
   return (
     <span className={`ggp-badge ggp-badge-${tone}`}>
-      <span aria-hidden="true">{TONE_SYMBOLS[tone]}</span>
+      {symbol ? <span aria-hidden="true">{symbol}</span> : null}
       <span>{label}</span>
     </span>
   );
