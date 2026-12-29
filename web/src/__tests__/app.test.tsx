@@ -9,6 +9,7 @@ describe('ggp-website SPA', () => {
   afterEach(() => {
     clearGgpCache();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('resolves known host slugs to SHA-1 hashes', () => {
