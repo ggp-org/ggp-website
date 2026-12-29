@@ -1,6 +1,6 @@
 import { Component, Suspense, lazy, useCallback, type ErrorInfo, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AppShell, type GgpSection } from '@ggp/ui';
+import { AppShell, buildBugReportUrl, type GgpSection } from '@ggp/ui';
 import { HomePage } from './pages/HomePage.js';
 
 const MatchesPage = lazy(() => import('./pages/MatchesPage.js').then((m) => ({ default: m.MatchesPage })));
@@ -20,6 +20,15 @@ function sectionFromPath(pathname: string): GgpSection | undefined {
   if (/^\/view\//i.test(pathname)) return 'matches';
   if (/^\/kiosk/i.test(pathname)) return 'games';
   if (DOC_PREFIX_RE.test(pathname)) return 'docs';
+  return undefined;
+}
+
+function bugSectionFromPath(pathname: string): string | undefined {
+  if (pathname === '/') return 'Home';
+  if (/^\/view\/[^/]+\/players/i.test(pathname)) return 'Players';
+  if (/^\/view\/[^/]+\/games/i.test(pathname) || /^\/kiosk/i.test(pathname)) return 'Games / Kiosk';
+  if (/^\/view\//i.test(pathname)) return 'Matches / Match Detail';
+  if (DOC_PREFIX_RE.test(pathname)) return 'Docs';
   return undefined;
 }
 
@@ -52,6 +61,7 @@ function RouteFallback() {
 }
 
 function NotFoundPage() {
+  const bugReportHref = buildBugReportUrl({ repo: 'ggp-org/ggp-website' });
   return (
     <section className="ggp-card ggp-stack" style={{ maxWidth: '38rem', margin: '2rem auto', textAlign: 'center' }}>
       <h1 style={{ margin: 0 }}>Page Not Found</h1>
@@ -65,6 +75,7 @@ function NotFoundPage() {
         <Link className="ggp-btn" to="/view/tiltyard/players/">Players</Link>
         <a className="ggp-btn" href="https://tiltyard.ggp.org/">Tiltyard</a>
         <Link className="ggp-btn" to="/docs/">Docs</Link>
+        <a className="ggp-btn" href={bugReportHref} target="_blank" rel="noopener noreferrer">File a bug</a>
       </div>
     </section>
   );
@@ -72,13 +83,16 @@ function NotFoundPage() {
 
 interface ErrorBoundaryState {
   hasError: boolean;
+  errorMessage: string;
 }
 
 class RouteErrorBoundary extends Component<{ children: ReactNode; resetKey: string }, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { hasError: false };
+  state: ErrorBoundaryState = { hasError: false, errorMessage: '' };
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    const name = error?.name || 'Error';
+    const message = error?.message || 'Unexpected error';
+    return { hasError: true, errorMessage: `${name}: ${message}` };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -87,23 +101,37 @@ class RouteErrorBoundary extends Component<{ children: ReactNode; resetKey: stri
 
   componentDidUpdate(prevProps: { resetKey: string }) {
     if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
-      this.setState({ hasError: false });
+      this.setState({ hasError: false, errorMessage: '' });
     }
   }
 
   render() {
     if (this.state.hasError) {
+      const bugReportHref = buildBugReportUrl({
+        repo: 'ggp-org/ggp-website',
+        whatHappened: `Unexpected page error: ${this.state.errorMessage}`,
+        fields: {
+          section: bugSectionFromPath(typeof window !== 'undefined' ? window.location.pathname : '')
+        }
+      });
       return (
         <section className="ggp-card ggp-stack" style={{ maxWidth: '38rem', margin: '2rem auto', textAlign: 'center' }}>
           <h1 style={{ margin: 0 }}>Something went wrong</h1>
           <p style={{ margin: 0, color: 'var(--ggp-text-muted)' }}>
             We hit an unexpected problem displaying this page.
           </p>
-          <div className="ggp-row" style={{ justifyContent: 'center', gap: '0.5rem' }}>
-            <button type="button" className="ggp-btn" onClick={() => this.setState({ hasError: false })}>
+          <div className="ggp-row" style={{ justifyContent: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <button
+              type="button"
+              className="ggp-btn"
+              onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+            >
               Try again
             </button>
             <Link className="ggp-btn" to="/">Go home</Link>
+            <a className="ggp-btn" href={bugReportHref} target="_blank" rel="noopener noreferrer">
+              File a bug
+            </a>
           </div>
         </section>
       );
@@ -135,12 +163,21 @@ export function App() {
     [navigate]
   );
 
+  const getBugReportFields = useCallback(
+    () => ({
+      section: bugSectionFromPath(location.pathname)
+    }),
+    [location.pathname]
+  );
+
   return (
     <AppShell
       activeSection={activeSection}
       headerOverlay={isHome}
       fullBleedMain={isHome}
       onNavigate={handleNavigate}
+      bugReportRepo="ggp-org/ggp-website"
+      bugReportFields={getBugReportFields}
     >
       <RouteErrorBoundary resetKey={location.pathname}>
         <Suspense fallback={<RouteFallback />}>

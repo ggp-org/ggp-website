@@ -121,3 +121,10 @@ export {
   clearGgpCache,
   type CachedFetchOptions
 } from './cache/cachedFetch.js';
+export {
+  buildBugReportUrl,
+  formatBugReportEnvironment,
+  inferBugReportRepo,
+  type BugReportContext,
+  type GgpBugReportRepo
+} from './bugReport.js';

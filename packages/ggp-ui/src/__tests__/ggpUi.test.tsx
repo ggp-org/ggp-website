@@ -1210,4 +1210,103 @@ describe('Site search ranking signals', () => {
     expect(badge?.querySelectorAll('span')).toHaveLength(1);
     expect(badge?.querySelector('[aria-hidden="true"]')).toBeNull();
   });
+
+  it('builds GitHub bug report URLs with repo routing, compact environment, truncation, and custom fields', async () => {
+    const { buildBugReportUrl, formatBugReportEnvironment, inferBugReportRepo } = await import('../index.js');
+
+    expect(inferBugReportRepo('www.ggp.org')).toBe('ggp-org/ggp-website');
+    expect(inferBugReportRepo('games.ggp.org')).toBe('ggp-org/ggp-repository');
+    expect(inferBugReportRepo('ggp-repository-hrd.appspot.com')).toBe('ggp-org/ggp-repository');
+    expect(inferBugReportRepo('tiltyard.ggp.org')).toBe('ggp-org/ggp-tiltyard');
+    expect(inferBugReportRepo('localhost')).toBe('ggp-org/ggp-website');
+
+    expect(
+      formatBugReportEnvironment({
+        userAgent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        width: 1440,
+        height: 900
+      })
+    ).toBe('Chrome 131 on macOS · 1440×900');
+
+    expect(
+      formatBugReportEnvironment({
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+        width: 1280,
+        height: 720
+      })
+    ).toBe('Firefox 133 on Windows · 1280×720');
+
+    const longWhat = 'x'.repeat(450);
+    const longUrl = `https://www.ggp.org/${'a'.repeat(550)}`;
+    const href = buildBugReportUrl({
+      repo: 'ggp-org/ggp-repository',
+      pageUrl: longUrl,
+      environment: 'Safari 18 on iOS · 390×844',
+      whatHappened: longWhat,
+      fields: {
+        game: 'base / ticTacToe',
+        empty: '   ',
+        'bad key!': 'ignored'
+      }
+    });
+    const parsed = new URL(href);
+    expect(parsed.origin + parsed.pathname).toBe('https://github.com/ggp-org/ggp-repository/issues/new');
+    expect(parsed.searchParams.get('template')).toBe('bug_report.yml');
+    expect(parsed.searchParams.get('page_url')?.length).toBeLessThanOrEqual(500);
+    expect(parsed.searchParams.get('what_happened')?.length).toBeLessThanOrEqual(400);
+    expect(parsed.searchParams.get('environment')).toBe('Safari 18 on iOS · 390×844');
+    expect(parsed.searchParams.get('game')).toBe('base / ticTacToe');
+    expect(parsed.searchParams.has('empty')).toBe(false);
+    expect(parsed.searchParams.has('bad key!')).toBe(false);
+  });
+
+  it('AppShell renders header and footer File a bug links that refresh dynamically on interaction', async () => {
+    const { fireEvent } = await import('@testing-library/react');
+    const { AppShell } = await import('../index.js');
+
+    let currentArea = 'Overview / Live Matches';
+    window.history.replaceState(null, '', '/initial');
+
+    const { container } = render(
+      <AppShell
+        activeSection="tiltyard"
+        bugReportRepo="ggp-org/ggp-tiltyard"
+        bugReportFields={() => ({ area: currentArea })}
+      >
+        <p>Tiltyard Content</p>
+      </AppShell>
+    );
+
+    const headerBugLink = container.querySelector('header a.ggp-bug-trigger') as HTMLAnchorElement;
+    const footerBugLink = within(screen.getByRole('navigation', { name: 'Footer' })).getByRole('link', {
+      name: 'File a bug'
+    }) as HTMLAnchorElement;
+
+    expect(headerBugLink).not.toBeNull();
+    expect(headerBugLink).toHaveAttribute('target', '_blank');
+    expect(headerBugLink).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(footerBugLink).toHaveAttribute('target', '_blank');
+    expect(footerBugLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const initialUrl = new URL(headerBugLink.href);
+    expect(initialUrl.origin + initialUrl.pathname).toBe('https://github.com/ggp-org/ggp-tiltyard/issues/new');
+    expect(initialUrl.searchParams.get('template')).toBe('bug_report.yml');
+    expect(initialUrl.searchParams.get('area')).toBe('Overview / Live Matches');
+    expect(initialUrl.searchParams.get('page_url')).toContain('/initial');
+
+    // Simulate SPA route & context change without remounting AppShell
+    window.history.replaceState(null, '', '/updated#play');
+    currentArea = 'Play a Match';
+    fireEvent.pointerDown(headerBugLink);
+    fireEvent.focus(footerBugLink);
+
+    const refreshedHeaderUrl = new URL(headerBugLink.href);
+    expect(refreshedHeaderUrl.searchParams.get('page_url')).toContain('/updated#play');
+    expect(refreshedHeaderUrl.searchParams.get('area')).toBe('Play a Match');
+
+    const refreshedFooterUrl = new URL(footerBugLink.href);
+    expect(refreshedFooterUrl.searchParams.get('page_url')).toContain('/updated#play');
+    expect(refreshedFooterUrl.searchParams.get('area')).toBe('Play a Match');
+  });
 });

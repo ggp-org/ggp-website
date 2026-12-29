@@ -1074,4 +1074,64 @@ describe('ggp-website SPA', () => {
     expect(screen.getByLabelText('Player activity key')).toBeInTheDocument();
     tiltyardPlayers.unmount();
   });
+
+  it('wires File a bug links in header, footer, and NotFoundPage targeting ggp-website with section context', async () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={['/docs/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    const headerBugLink = container.querySelector('header a.ggp-bug-trigger') as HTMLAnchorElement;
+    expect(headerBugLink).not.toBeNull();
+    expect(headerBugLink).toHaveAttribute('target', '_blank');
+    expect(headerBugLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const headerUrl = new URL(headerBugLink.href);
+    expect(headerUrl.origin + headerUrl.pathname).toBe('https://github.com/ggp-org/ggp-website/issues/new');
+    expect(headerUrl.searchParams.get('template')).toBe('bug_report.yml');
+    expect(headerUrl.searchParams.get('section')).toBe('Docs');
+
+    const footerBugLink = within(screen.getByRole('navigation', { name: 'Footer' })).getByRole('link', {
+      name: 'File a bug'
+    }) as HTMLAnchorElement;
+    expect(new URL(footerBugLink.href).origin + new URL(footerBugLink.href).pathname).toBe(
+      'https://github.com/ggp-org/ggp-website/issues/new'
+    );
+  });
+
+  it('includes File a bug link on NotFoundPage and prefills error summary on RouteErrorBoundary crashes', async () => {
+    const notFound = render(
+      <MemoryRouter initialEntries={['/does-not-exist-bug-test']}>
+        <App />
+      </MemoryRouter>
+    );
+    const mainBugLink = within(screen.getByRole('main')).getByRole('link', { name: 'File a bug' }) as HTMLAnchorElement;
+    expect(mainBugLink).toHaveAttribute('target', '_blank');
+    expect(new URL(mainBugLink.href).searchParams.get('template')).toBe('bug_report.yml');
+    notFound.unmount();
+
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const origModule = await import('../pages/HomePage.js');
+    vi.spyOn(origModule, 'HomePage').mockImplementation(() => {
+      throw new TypeError('Simulated crash boom');
+    });
+
+    try {
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <App />
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByRole('heading', { level: 1, name: 'Something went wrong' })).toBeInTheDocument();
+      const crashBugLink = within(screen.getByRole('main')).getByRole('link', { name: 'File a bug' }) as HTMLAnchorElement;
+      const crashUrl = new URL(crashBugLink.href);
+      expect(crashUrl.origin + crashUrl.pathname).toBe('https://github.com/ggp-org/ggp-website/issues/new');
+      expect(crashUrl.searchParams.get('template')).toBe('bug_report.yml');
+      expect(crashUrl.searchParams.get('what_happened')).toContain('TypeError: Simulated crash boom');
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
 });
