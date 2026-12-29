@@ -935,6 +935,18 @@
   padding-inline: 0.55rem 0.45rem;
 }
 
+.ggp-match-moves-table .ggp-table .ggp-move-age-col {
+  inline-size: 1%;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.ggp-move-age {
+  color: var(--ggp-text-muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .ggp-match-moves-table .ggp-table tbody tr {
   cursor: pointer;
 }
@@ -1518,6 +1530,10 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   .ggp-match-moves-table .ggp-table tbody td {
     color: var(--ggp-text);
+  }
+
+  .ggp-move-age {
+    font-size: 0.7rem;
   }
 
   .ggp-match-moves-table .ggp-table tbody td::before {

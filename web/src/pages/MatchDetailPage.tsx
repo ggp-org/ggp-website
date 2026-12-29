@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   AlertBanner,
+  MATCH_ABANDONED_IDLE_MS,
   PlayerStatusDot,
   SandboxedBoardFrame,
   SandboxedLogFrame,
@@ -10,6 +11,7 @@ import {
   cachedFetchText,
   extractMatchKeyFromUrl,
   gdlStateToXml,
+  getMatchLastActivityMs,
   getMatchLifecycleStatus,
   isRealPlayerName,
   renderGameState,
@@ -41,6 +43,17 @@ interface SearchMatchesResponse {
 interface MoveRow {
   stepIndex: number;
   moves: string[];
+  timestampMs?: number;
+}
+
+function formatRelativeMoveAge(timestampMs: number, nowMs: number): string {
+  const diffSec = Math.max(0, Math.round((nowMs - timestampMs) / 1000));
+  if (diffSec < 5) return 'just now';
+  if (diffSec < 60) return `${diffSec}s ago`;
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  const h = Math.floor(diffSec / 3600);
+  const m = Math.floor((diffSec % 3600) / 60);
+  return m > 0 ? `${h}h ${m}m ago` : `${h}h ago`;
 }
 
 const MATCH_SHORTCUTS: Array<{ keys: string[]; description: string }> = [
@@ -76,6 +89,7 @@ export function MatchDetailPage() {
   const [selectedLogPlayer, setSelectedLogPlayer] = useState<string>('');
   const [logData, setLogData] = useState<unknown>(null);
   const [error, setError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const shortcutsDialogRef = useRef<HTMLDialogElement | null>(null);
   const shortcutsTitleId = useId();
 
@@ -105,6 +119,7 @@ export function MatchDetailPage() {
     const oldMax = maxStepRef.current;
     const nextMax = Math.max(0, (fresh.states?.length ?? 1) - 1);
     setMatch(fresh);
+    setNowMs(Date.now());
     if (nextMax > oldMax) {
       setStep((prev) => (prev >= oldMax ? nextMax : prev));
     }
@@ -206,7 +221,7 @@ export function MatchDetailPage() {
   }, [matchId, loadMatchByKey]);
 
   // Live updates for in-progress matches via database SSE stream + resilient 3s polling fallback
-  const lifecycleStatus = match ? getMatchLifecycleStatus(match) : null;
+  const lifecycleStatus = match ? getMatchLifecycleStatus(match, nowMs) : null;
   const isOngoing = lifecycleStatus === 'in_progress';
   useEffect(() => {
     if (!isOngoing || !resolvedKey) return;
@@ -309,11 +324,35 @@ export function MatchDetailPage() {
 
   const maxStep = Math.max(0, (match?.states?.length ?? 1) - 1);
   const hasStates = Boolean(match?.states?.length);
-  const moveRows: MoveRow[] = (match?.moves ?? []).map((moves, idx) => ({
-    stepIndex: idx + 1,
-    moves
-  }));
+  const lastActivityMs = match ? getMatchLastActivityMs(match) : null;
+  const moveRows: MoveRow[] = (match?.moves ?? []).map((moves, idx) => {
+    const rawTs = match?.stateTimes?.[idx + 1];
+    const timestampMs = typeof rawTs === 'number' && Number.isFinite(rawTs) && rawTs > 0 ? rawTs : undefined;
+    return { stepIndex: idx + 1, moves, timestampMs };
+  });
+  const hasMoveTimes = moveRows.some((r) => typeof r.timestampMs === 'number');
+  const showMoveAge = Boolean(
+    match && hasMoveTimes && (isOngoing || (lastActivityMs !== null && nowMs - lastActivityMs < MATCH_ABANDONED_IDLE_MS))
+  );
   const resolvedRoles = match?.gameRoleNames?.length ? match.gameRoleNames : metaRoleNames;
+
+  useEffect(() => {
+    if (!showMoveAge) return;
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      setNowMs(Date.now());
+    }, 5000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        setNowMs(Date.now());
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [showMoveAge]);
 
   const goFirst = useCallback(() => {
     setPlaying(false);
@@ -695,6 +734,11 @@ export function MatchDetailPage() {
                           </span>
                         </th>
                       ))}
+                      {showMoveAge ? (
+                        <th scope="col" className="ggp-move-age-col">
+                          When
+                        </th>
+                      ) : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -735,6 +779,21 @@ export function MatchDetailPage() {
                               </td>
                             );
                           })}
+                          {showMoveAge ? (
+                            <td className="ggp-move-age-col">
+                              {row.timestampMs ? (
+                                <time
+                                  className="ggp-move-age"
+                                  dateTime={new Date(row.timestampMs).toISOString()}
+                                  title={new Date(row.timestampMs).toLocaleTimeString()}
+                                >
+                                  {formatRelativeMoveAge(row.timestampMs, nowMs)}
+                                </time>
+                              ) : (
+                                '—'
+                              )}
+                            </td>
+                          ) : null}
                         </tr>
                       );
                     })}

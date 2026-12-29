@@ -754,4 +754,73 @@ describe('ggp-website SPA', () => {
     const headerRoles = Array.from(container.querySelectorAll('.ggp-move-col-role')).map((el) => el.textContent);
     expect(headerRoles).toEqual(['white', 'black']);
   });
+
+  it('shows relative move age When column only for ongoing or recent (<2h) matches with stateTimes', async () => {
+    const now = Date.now();
+    const hour = 60 * 60 * 1000;
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('matches.ggp.org/matches/recentmoves1/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            matchId: 'tiltyard.hex.recentmoves1',
+            gameMetaURL: 'https://games.ggp.org/base/games/hex/v0/',
+            playerNamesFromHost: ['Webplayer-0', 'Webplayer-1'],
+            isCompleted: true,
+            isAborted: false,
+            startTime: now - 60_000,
+            stateTimes: [now - 60_000, now - 45_000, now - 12_000],
+            states: ['( ( control red ) )', '( ( control black ) )', '( ( control red ) )'],
+            moves: [
+              ['( place 1 1 )', 'noop'],
+              ['noop', '( place 2 2 )']
+            ]
+          })
+        };
+      }
+      if (url.includes('matches.ggp.org/matches/oldmoves2/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            matchId: 'tiltyard.hex.oldmoves2',
+            gameMetaURL: 'https://games.ggp.org/base/games/hex/v0/',
+            playerNamesFromHost: ['Webplayer-0', 'Webplayer-1'],
+            isCompleted: true,
+            isAborted: false,
+            startTime: now - 4 * hour,
+            stateTimes: [now - 4 * hour, now - 3.5 * hour],
+            states: ['( ( control red ) )', '( ( control black ) )'],
+            moves: [['( place 1 1 )', 'noop']]
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    const recentView = render(
+      <MemoryRouter initialEntries={['/view/tiltyard/matches/recentmoves1/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(recentView.getByRole('columnheader', { name: 'When' })).toBeInTheDocument());
+    const times = Array.from(recentView.container.querySelectorAll('time.ggp-move-age'));
+    expect(times).toHaveLength(2);
+    expect(times[0]?.textContent).toMatch(/s ago$/);
+    expect(times[1]?.textContent).toMatch(/s ago$/);
+    expect(times[0]?.getAttribute('dateTime')).toBeTruthy();
+    recentView.unmount();
+
+    const oldView = render(
+      <MemoryRouter initialEntries={['/view/tiltyard/matches/oldmoves2/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(oldView.getByText('( place 1 1 )')).toBeInTheDocument());
+    expect(oldView.queryByRole('columnheader', { name: 'When' })).not.toBeInTheDocument();
+  });
 });
