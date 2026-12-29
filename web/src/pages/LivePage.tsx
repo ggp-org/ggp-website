@@ -212,7 +212,7 @@ export function LivePage() {
           <h2 style={{ margin: '0 0 0.45rem', fontSize: '1.1rem' }}>No ongoing matches right now</h2>
           <p style={{ margin: '0 auto 1.1rem', maxWidth: '34rem', color: 'var(--ggp-text-muted)', fontSize: '0.92rem' }}>
             {isTiltyard
-              ? 'New automated matches start on Tiltyard every 10 minutes, or you can jump into an interactive match anytime.'
+              ? 'New automated matches start on Tiltyard every few minutes, or you can jump into an interactive match anytime.'
               : `There are no matches currently in progress on ${hostLabel}.`}
           </p>
           <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
