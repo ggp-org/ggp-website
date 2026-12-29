@@ -10,6 +10,7 @@ import {
   cachedFetchText,
   extractMatchKeyFromUrl,
   gdlStateToXml,
+  getMatchLifecycleStatus,
   isRealPlayerName,
   renderGameState,
   usePlayerActivityMap
@@ -26,6 +27,7 @@ interface FullMatchJson {
   isCompleted?: boolean;
   isAborted?: boolean;
   startTime?: number;
+  stateTimes?: number[];
   states?: string[];
   moves?: string[][];
   matchHostPK?: string;
@@ -196,7 +198,8 @@ export function MatchDetailPage() {
   }, [matchId, loadMatchByKey]);
 
   // Live updates for in-progress matches via database SSE stream + resilient 3s polling fallback
-  const isOngoing = Boolean(match && !match.isCompleted && !match.isAborted);
+  const lifecycleStatus = match ? getMatchLifecycleStatus(match) : null;
+  const isOngoing = lifecycleStatus === 'in_progress';
   useEffect(() => {
     if (!isOngoing || !resolvedKey) return;
     let cancelled = false;
@@ -476,10 +479,12 @@ export function MatchDetailPage() {
         </div>
         <div className="ggp-row" style={{ flexWrap: 'wrap', gap: '0.45rem' }}>
           {match ? (
-            match.isCompleted ? (
+            lifecycleStatus === 'completed' ? (
               <StatusBadge tone="success" label="Completed" />
-            ) : match.isAborted ? (
+            ) : lifecycleStatus === 'aborted' ? (
               <StatusBadge tone="danger" label="Aborted" />
+            ) : lifecycleStatus === 'abandoned' ? (
+              <StatusBadge tone="neutral" label="Abandoned" />
             ) : (
               <StatusBadge tone="info" label="In Progress" />
             )

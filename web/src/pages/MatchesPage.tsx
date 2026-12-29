@@ -7,6 +7,7 @@ import {
   StatusBadge,
   cachedFetchJson,
   extractMatchKeyFromUrl,
+  getMatchLifecycleStatus,
   isRealPlayerName,
   peekCachedJson,
   usePlayerActivityMap,
@@ -18,6 +19,8 @@ export interface CondensedMatch {
   matchURL?: string;
   matchId?: string;
   startTime?: number;
+  matchLength?: number;
+  lastUpdated?: number;
   gameMetaURL?: string;
   playerNamesFromHost?: string[];
   goalValues?: number[];
@@ -302,11 +305,15 @@ export function MatchesPage() {
               render: (m) => {
                 const matchKey = extractMatchKeyFromUrl(m.matchURL, m.matchId);
                 const shortId = shortMatchId(matchKey);
-                const statusTag = m.isAborted
-                  ? { cls: 'is-aborted', label: 'Aborted', ariaLabel: 'Aborted' }
-                  : !m.isCompleted
-                    ? { cls: 'is-progress', label: 'Live', ariaLabel: 'In progress' }
-                    : null;
+                const lifecycle = getMatchLifecycleStatus(m);
+                const statusTag =
+                  lifecycle === 'aborted'
+                    ? { cls: 'is-aborted', label: 'Aborted', ariaLabel: 'Aborted' }
+                    : lifecycle === 'abandoned'
+                      ? { cls: 'is-abandoned', label: 'Abandoned', ariaLabel: 'Abandoned' }
+                      : lifecycle === 'in_progress'
+                        ? { cls: 'is-progress', label: 'Live', ariaLabel: 'In progress' }
+                        : null;
                 const moveLabel =
                   typeof m.moveCount === 'number' && m.moveCount > 0
                     ? `${m.moveCount} ${m.moveCount === 1 ? 'move' : 'moves'}`
@@ -390,8 +397,10 @@ export function MatchesPage() {
               key: 'status',
               header: 'Status',
               render: (m) => {
-                if (m.isAborted) return <StatusBadge tone="warning" label="Aborted" />;
-                if (m.isCompleted) return <StatusBadge tone="success" label="Completed" />;
+                const lifecycle = getMatchLifecycleStatus(m);
+                if (lifecycle === 'aborted') return <StatusBadge tone="warning" label="Aborted" />;
+                if (lifecycle === 'completed') return <StatusBadge tone="success" label="Completed" />;
+                if (lifecycle === 'abandoned') return <StatusBadge tone="neutral" label="Abandoned" />;
                 return <StatusBadge tone="info" label="In progress" />;
               }
             },

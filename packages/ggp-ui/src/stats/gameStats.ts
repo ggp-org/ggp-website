@@ -36,6 +36,8 @@ export interface CondensedGameMatch {
   startTime?: number;
   isCompleted?: boolean;
   isAborted?: boolean;
+  matchLength?: number;
+  lastUpdated?: number;
   playerNamesFromHost?: string[];
   goalValues?: number[];
   tournamentNameFromHost?: string;

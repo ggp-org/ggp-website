@@ -13,6 +13,7 @@ import {
   extractMatchKeyFromUrl,
   fetchGameStatistics,
   fetchRecentGameMatches,
+  getMatchLifecycleStatus,
   isRealPlayerName,
   peekCachedJson,
   usePlayerActivityMap,
@@ -20,7 +21,8 @@ import {
   type DataTableColumn,
   type GamePlayerStatRow,
   type GameStatisticsJson,
-  type OverallRatingsMap
+  type OverallRatingsMap,
+  type StatusTone
 } from '@ggp/ui';
 import {
   API_CONFIG,
@@ -55,9 +57,11 @@ function formatSigned(value: number | null): string {
   return `${prefix}${value.toFixed(2)}`;
 }
 
-function matchStatusInfo(m: CondensedGameMatch): { label: string; tone: 'success' | 'info' | 'danger' } {
-  if (m.isAborted) return { label: 'aborted', tone: 'danger' };
-  if (m.isCompleted) return { label: 'completed', tone: 'success' };
+function matchStatusInfo(m: CondensedGameMatch): { label: string; tone: StatusTone } {
+  const status = getMatchLifecycleStatus(m);
+  if (status === 'aborted') return { label: 'aborted', tone: 'danger' };
+  if (status === 'completed') return { label: 'completed', tone: 'success' };
+  if (status === 'abandoned') return { label: 'abandoned', tone: 'neutral' };
   return { label: 'in progress', tone: 'info' };
 }
 
@@ -442,11 +446,15 @@ function GameDetailStatsPage({
                         })}
                       </>
                     );
-                  const statusTag = m.isAborted
-                    ? { cls: 'is-aborted', label: 'Aborted' }
-                    : !m.isCompleted
-                      ? { cls: 'is-progress', label: 'In progress' }
-                      : null;
+                  const lifecycle = getMatchLifecycleStatus(m);
+                  const statusTag =
+                    lifecycle === 'aborted'
+                      ? { cls: 'is-aborted', label: 'Aborted' }
+                      : lifecycle === 'abandoned'
+                        ? { cls: 'is-abandoned', label: 'Abandoned' }
+                        : lifecycle === 'in_progress'
+                          ? { cls: 'is-progress', label: 'In progress' }
+                          : null;
                   return (
                     <div className="ggp-match-primary">
                       <div className="ggp-match-game-line">

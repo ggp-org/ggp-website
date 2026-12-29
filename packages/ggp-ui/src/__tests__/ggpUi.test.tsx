@@ -1055,7 +1055,7 @@ describe('Site search ranking signals', () => {
       fireEvent.focus(search);
       fireEvent.change(search, { target: { value: 'connect 4' } });
       expect(await screen.findByText('Connect Four')).toBeInTheDocument();
-      expect(await screen.findByText('Unfinished')).toBeInTheDocument();
+      expect(await screen.findByText('Abandoned')).toBeInTheDocument();
       expect(screen.queryByText('Active')).not.toBeInTheDocument();
 
       // Escape closes dropdown even when fired on document
@@ -1160,5 +1160,52 @@ describe('Site search ranking signals', () => {
       resetOmniSearchCacheForTests();
       vi.unstubAllGlobals();
     }
+  });
+
+  it('classifies unfinished matches idle for >=2 hours as abandoned (neutral gray)', async () => {
+    const {
+      MATCH_ABANDONED_IDLE_MS,
+      getMatchLastActivityMs,
+      getMatchLifecycleStatus,
+      isMatchAbandoned,
+      isMatchInProgress
+    } = await import('../index.js');
+
+    const now = 1_800_000_000_000;
+    const hour = 60 * 60 * 1000;
+
+    // Started 3h ago, played for 2.5h -> last move 30m ago -> in_progress
+    const longActive = { isCompleted: false, isAborted: false, startTime: now - 3 * hour, matchLength: 2.5 * hour };
+    expect(getMatchLastActivityMs(longActive)).toBe(now - 0.5 * hour);
+    expect(getMatchLifecycleStatus(longActive, now)).toBe('in_progress');
+    expect(isMatchInProgress(longActive, now)).toBe(true);
+    expect(isMatchAbandoned(longActive, now)).toBe(false);
+
+    // Started 3h ago, played for 10m -> last move 2h50m ago -> abandoned
+    const stalled = { isCompleted: false, isAborted: false, startTime: now - 3 * hour, matchLength: 10 * 60_000 };
+    expect(getMatchLastActivityMs(stalled)).toBe(now - 170 * 60_000);
+    expect(getMatchLifecycleStatus(stalled, now)).toBe('abandoned');
+    expect(isMatchAbandoned(stalled, now)).toBe(true);
+    expect(isMatchInProgress(stalled, now)).toBe(false);
+
+    // stateTimes boundary check
+    expect(getMatchLifecycleStatus({ stateTimes: [now - 4 * hour, now - MATCH_ABANDONED_IDLE_MS - 1000] }, now)).toBe(
+      'abandoned'
+    );
+    expect(getMatchLifecycleStatus({ stateTimes: [now - 4 * hour, now - MATCH_ABANDONED_IDLE_MS + 60_000] }, now)).toBe(
+      'in_progress'
+    );
+
+    // Completed and aborted never become abandoned
+    expect(getMatchLifecycleStatus({ isCompleted: true, startTime: now - 10 * hour }, now)).toBe('completed');
+    expect(getMatchLifecycleStatus({ isAborted: true, startTime: now - 10 * hour }, now)).toBe('aborted');
+
+    // Neutral StatusBadge renders gray class with no leading icon span
+    const { container } = render(<StatusBadge tone="neutral" label="Abandoned" />);
+    const badge = container.querySelector('.ggp-badge-neutral');
+    expect(badge).not.toBeNull();
+    expect(badge?.textContent).toBe('Abandoned');
+    expect(badge?.querySelectorAll('span')).toHaveLength(1);
+    expect(badge?.querySelector('[aria-hidden="true"]')).toBeNull();
   });
 });

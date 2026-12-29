@@ -6,6 +6,11 @@ import {
   type PlayerActivityStatus,
   type TiltyardPlayerActivityInput
 } from '../players/playerActivity.js';
+import {
+  MATCH_ABANDONED_IDLE_MS,
+  getMatchLastActivityMs,
+  getMatchLifecycleStatus
+} from '../stats/matchStatus.js';
 import { SITE_PAGES } from './siteIndex.js';
 
 export type SearchCategory = 'rulesets' | 'matches' | 'players' | 'tournaments' | 'docs';
@@ -74,6 +79,7 @@ interface CachedTournament {
 interface CachedMatch {
   item: OmniSearchItem;
   startTime?: number;
+  lastActivityMs?: number | null;
   isCompleted: boolean;
   isAborted: boolean;
   searchText: string;
@@ -91,6 +97,9 @@ interface RawMatchSummary {
   isCompleted?: boolean;
   isAborted?: boolean;
   startTime?: number;
+  matchLength?: number;
+  lastUpdated?: number;
+  lastMoveAt?: number;
   createdAt?: string;
 }
 
@@ -200,8 +209,6 @@ export function computePlayerBoost(p: {
   return boost;
 }
 
-const SIX_HOURS_MS = 21_600_000;
-
 const DIGIT_TO_WORD: Record<string, string> = {
   '1': 'one',
   '2': 'two',
@@ -267,15 +274,19 @@ function formatSafeElo(value: number): number {
 }
 
 export function computeMatchBoost(
-  m: { startTime?: number; isCompleted?: boolean; isAborted?: boolean },
+  m: { startTime?: number; lastActivityMs?: number | null; isCompleted?: boolean; isAborted?: boolean },
   nowMs = Date.now()
 ): number {
   let boost = 0;
+  const activityTs =
+    typeof m.lastActivityMs === 'number' && Number.isFinite(m.lastActivityMs) && m.lastActivityMs > 0
+      ? m.lastActivityMs
+      : m.startTime;
   const isStale =
-    typeof m.startTime === 'number' &&
-    Number.isFinite(m.startTime) &&
-    m.startTime > 0 &&
-    nowMs - m.startTime > SIX_HOURS_MS;
+    typeof activityTs === 'number' &&
+    Number.isFinite(activityTs) &&
+    activityTs > 0 &&
+    nowMs - activityTs >= MATCH_ABANDONED_IDLE_MS;
   if (typeof m.startTime === 'number' && Number.isFinite(m.startTime) && m.startTime > 0) {
     const ageDays = Math.max(0, (nowMs - m.startTime) / 86_400_000);
     boost += 8 / (1 + Math.log10(ageDays + 1) * 1.35);
@@ -336,8 +347,16 @@ function mapMatchToCached(match: RawMatchSummary, nowMs = Date.now()): CachedMat
     if (Number.isFinite(parsed) && parsed > 0) startTime = parsed;
   }
 
-  const isStale = startTime != null && nowMs - startTime > SIX_HOURS_MS;
-  const status = isAborted ? 'Aborted' : isCompleted ? 'Completed' : isStale ? 'Unfinished' : 'Active';
+  const lastActivityMs = getMatchLastActivityMs(match);
+  const lifecycle = getMatchLifecycleStatus(match, nowMs);
+  const status =
+    lifecycle === 'aborted'
+      ? 'Aborted'
+      : lifecycle === 'completed'
+        ? 'Completed'
+        : lifecycle === 'abandoned'
+          ? 'Abandoned'
+          : 'Active';
 
   const datePart = startTime ? ` · ${new Date(startTime).toLocaleDateString()}` : '';
   const item: OmniSearchItem = {
@@ -352,6 +371,7 @@ function mapMatchToCached(match: RawMatchSummary, nowMs = Date.now()): CachedMat
   return {
     item,
     startTime,
+    lastActivityMs,
     isCompleted,
     isAborted,
     searchText: `${gameTitle} ${match.gameMetaURL ?? ''} ${players} ${match.matchId ?? ''} ${matchKey}`.toLowerCase()

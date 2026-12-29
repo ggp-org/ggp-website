@@ -1674,11 +1674,12 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   /* Live table: Match | When */
   .ggp-live-table .ggp-table :is(th, td):nth-child(2),
-  .ggp-live-table .ggp-table :is(th, td):nth-child(3) {
+  .ggp-live-table .ggp-table :is(th, td):nth-child(3),
+  .ggp-live-table .ggp-table :is(th, td):nth-child(4) {
     display: none;
   }
 
-  .ggp-live-table .ggp-table :is(th, td):nth-child(4) {
+  .ggp-live-table .ggp-table :is(th, td):nth-child(5) {
     padding-inline-end: 0.55rem;
   }
 
@@ -1794,6 +1795,12 @@ dialog.ggp-shortcuts-dialog::backdrop {
     color: var(--ggp-warning-text);
     background: var(--ggp-warning-bg);
     border: 1px solid rgba(250, 204, 21, 0.4);
+  }
+
+  .ggp-match-mobile-pill.is-abandoned {
+    color: var(--ggp-text-muted);
+    background: var(--ggp-surface-subtle);
+    border: 1px solid var(--ggp-border);
   }
 
   .ggp-match-mobile-sub {

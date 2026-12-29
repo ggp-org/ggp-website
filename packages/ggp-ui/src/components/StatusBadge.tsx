@@ -1,4 +1,4 @@
-export type StatusTone = 'success' | 'warning' | 'danger' | 'info';
+export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
 const TONE_SYMBOLS: Partial<Record<StatusTone, string>> = {
   success: '✓',

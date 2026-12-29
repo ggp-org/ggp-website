@@ -1366,6 +1366,12 @@ a:hover {
   border-color: var(--ggp-accent);
 }
 
+.ggp-badge-neutral {
+  color: var(--ggp-text-muted);
+  background: var(--ggp-surface-subtle);
+  border-color: var(--ggp-border);
+}
+
 .ggp-alert {
   display: flex;
   align-items: flex-start;
@@ -1405,6 +1411,12 @@ a:hover {
   color: var(--ggp-text);
   background: var(--ggp-accent-soft);
   border-color: var(--ggp-accent);
+}
+
+.ggp-alert-neutral {
+  color: var(--ggp-text-muted);
+  background: var(--ggp-surface-subtle);
+  border-color: var(--ggp-border);
 }
 
 /* Responsive accessible data table using @container queries */

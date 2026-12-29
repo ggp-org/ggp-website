@@ -6,6 +6,8 @@ import {
   StatusBadge,
   cachedFetchJson,
   extractMatchKeyFromUrl,
+  getMatchLifecycleStatus,
+  isMatchInProgress,
   usePlayerActivityMap
 } from '@ggp/ui';
 import { API_CONFIG, formatGameKey, resolveHostHash, resolveHostLabel } from '../config.js';
@@ -32,6 +34,7 @@ interface FullMatchTranscript {
   playerNamesFromHost?: string[];
   moves?: unknown[];
   startTime?: number;
+  stateTimes?: number[];
   isCompleted?: boolean;
   isAborted?: boolean;
 }
@@ -65,6 +68,14 @@ async function hydrateMissingMeta(rows: LiveRow[]): Promise<LiveRow[]> {
         );
         if (!resp.ok) return;
         const full = (await resp.json()) as FullMatchTranscript;
+        const stateTimes = full.stateTimes;
+        const firstStateTime = Array.isArray(stateTimes) && stateTimes.length >= 2 ? stateTimes[0] : undefined;
+        const lastStateTime =
+          Array.isArray(stateTimes) && stateTimes.length >= 2 ? stateTimes[stateTimes.length - 1] : undefined;
+        const computedLength =
+          typeof firstStateTime === 'number' && typeof lastStateTime === 'number'
+            ? lastStateTime - firstStateTime
+            : undefined;
         hydratedByKey.set(r.matchKey, {
           ...r.meta,
           matchURL: r.url,
@@ -73,6 +84,7 @@ async function hydrateMissingMeta(rows: LiveRow[]): Promise<LiveRow[]> {
           playerNamesFromHost: full.playerNamesFromHost ?? r.meta?.playerNamesFromHost,
           moveCount: Array.isArray(full.moves) ? full.moves.length : r.meta?.moveCount,
           startTime: full.startTime ?? r.meta?.startTime,
+          matchLength: computedLength ?? r.meta?.matchLength,
           isCompleted: full.isCompleted ?? r.meta?.isCompleted,
           isAborted: full.isAborted ?? r.meta?.isAborted
         });
@@ -164,6 +176,8 @@ export function LivePage() {
     };
   }, [hostHash, recentUrl]);
 
+  const activeCount = rows.filter((r) => !r.meta || isMatchInProgress(r.meta)).length;
+
   return (
     <div className="ggp-stack ggp-viewer-page">
       <div className="ggp-viewer-head">
@@ -178,8 +192,8 @@ export function LivePage() {
         </div>
         <div className="ggp-viewer-controls">
           <StatusBadge
-            tone="info"
-            label={loading ? 'Checking…' : `${rows.length} active`}
+            tone={loading || activeCount > 0 ? 'info' : 'neutral'}
+            label={loading ? 'Checking…' : `${activeCount} active`}
           />
           <HostSelector host={host} section="live" />
         </div>
@@ -209,6 +223,7 @@ export function LivePage() {
                   typeof r.meta?.moveCount === 'number'
                     ? `${r.meta.moveCount} ${r.meta.moveCount === 1 ? 'move' : 'moves'}`
                     : null;
+                const abandoned = Boolean(r.meta && getMatchLifecycleStatus(r.meta) === 'abandoned');
                 return (
                   <div className="ggp-match-primary">
                     <div className="ggp-match-game-line">
@@ -223,7 +238,11 @@ export function LivePage() {
                           #{shortId}
                         </span>
                       ) : null}
-                      <span className="ggp-match-mobile-pill is-progress">In progress</span>
+                      {abandoned ? (
+                        <span className="ggp-match-mobile-pill is-abandoned">Abandoned</span>
+                      ) : (
+                        <span className="ggp-match-mobile-pill is-progress">In progress</span>
+                      )}
                     </div>
                     <div className="ggp-match-mobile-sub">
                       <span className="ggp-match-mobile-players">
@@ -250,6 +269,18 @@ export function LivePage() {
               header: 'Moves',
               align: 'end',
               render: (r) => (typeof r.meta?.moveCount === 'number' ? String(r.meta.moveCount) : '—')
+            },
+            {
+              key: 'status',
+              header: 'Status',
+              render: (r) => {
+                const abandoned = Boolean(r.meta && getMatchLifecycleStatus(r.meta) === 'abandoned');
+                return abandoned ? (
+                  <StatusBadge tone="neutral" label="Abandoned" />
+                ) : (
+                  <StatusBadge tone="info" label="In progress" />
+                );
+              }
             },
             {
               key: 'started',

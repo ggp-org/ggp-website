@@ -623,4 +623,85 @@ describe('ggp-website SPA', () => {
       ]);
     });
   });
+
+  it('shows gray Abandoned badge for unfinished matches idle >=2h on MatchesPage and MatchDetailPage', async () => {
+    const now = Date.now();
+    const hour = 60 * 60 * 1000;
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/query/filter,recent,')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            queryCursor: '',
+            queryMatches: [
+              {
+                matchURL: 'https://matches.ggp.org/matches/stalled111/',
+                matchId: 'tiltyard.reversi.stalled',
+                gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
+                playerNamesFromHost: ['Webplayer-0', 'Webplayer-1'],
+                isCompleted: false,
+                isAborted: false,
+                moveCount: 20,
+                startTime: now - 3 * hour,
+                matchLength: 10 * 60_000
+              },
+              {
+                matchURL: 'https://matches.ggp.org/matches/active222/',
+                matchId: 'tiltyard.hex.active',
+                gameMetaURL: 'https://games.ggp.org/base/games/hex/v0/',
+                playerNamesFromHost: ['Webplayer-2', 'Webplayer-3'],
+                isCompleted: false,
+                isAborted: false,
+                moveCount: 15,
+                startTime: now - 30 * 60_000,
+                matchLength: 20 * 60_000
+              }
+            ]
+          })
+        };
+      }
+      if (url.includes('matches.ggp.org/matches/stalled111/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            matchId: 'tiltyard.reversi.stalled',
+            gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
+            playerNamesFromHost: ['Webplayer-0', 'Webplayer-1'],
+            isCompleted: false,
+            isAborted: false,
+            startTime: now - 3 * hour,
+            stateTimes: [now - 3 * hour, now - 170 * 60_000],
+            states: ['( ( control black ) )', '( ( control white ) )'],
+            moves: [['( move 1 1 )', 'noop']]
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    const listView = render(
+      <MemoryRouter initialEntries={['/view/tiltyard/matches/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByText('Reversi')).toBeInTheDocument());
+    const abandonedBadge = listView.container.querySelector('tbody .ggp-badge-neutral');
+    const inProgressBadge = listView.container.querySelector('tbody .ggp-badge-info');
+    expect(abandonedBadge?.textContent).toBe('Abandoned');
+    expect(inProgressBadge?.textContent).toBe('In progress');
+    listView.unmount();
+
+    const detailView = render(
+      <MemoryRouter initialEntries={['/view/tiltyard/matches/stalled111/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(detailView.container.querySelector('.ggp-badge-neutral')?.textContent).toBe('Abandoned'));
+    expect(screen.queryByText('Auto-updating')).not.toBeInTheDocument();
+  });
 });

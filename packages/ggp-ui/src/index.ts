@@ -69,6 +69,15 @@ export {
   type OverallRatingsMap
 } from './stats/gameStats.js';
 export {
+  MATCH_ABANDONED_IDLE_MS,
+  getMatchLastActivityMs,
+  getMatchLifecycleStatus,
+  isMatchAbandoned,
+  isMatchInProgress,
+  type MatchLifecycleStatus,
+  type MatchStatusInput
+} from './stats/matchStatus.js';
+export {
   SandboxedBoardFrame,
   isFromExpectedSandbox,
   type SandboxInboundMessage,
