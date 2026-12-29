@@ -1174,9 +1174,21 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
 .ggp-viewer-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.6rem;
+}
+
+.ggp-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.84rem;
+  color: var(--ggp-text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
 }
 
 .ggp-viewer-filter {
@@ -1670,7 +1682,7 @@ dialog.ggp-shortcuts-dialog::backdrop {
     padding-inline-end: 0.55rem;
   }
 
-  /* Players leaderboard: # | Player (+ matches/avg subline) | Elo | Agon */
+  /* Players leaderboard: # | Player (+ matches/avg subline) | Agon | Elo */
   .ggp-players-table .ggp-table :is(th, td):nth-child(5),
   .ggp-players-table .ggp-table :is(th, td):nth-child(6) {
     display: none;

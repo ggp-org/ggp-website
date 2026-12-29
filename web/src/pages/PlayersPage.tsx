@@ -9,7 +9,8 @@ import {
   cachedFetchJson,
   isRealPlayerName,
   peekCachedJson,
-  usePlayerActivityMap
+  usePlayerActivityMap,
+  type PlayerActivityStatus
 } from '@ggp/ui';
 import { RatingChart } from '../components/RatingChart.js';
 import {
@@ -88,6 +89,10 @@ function formatElo(value: number): string {
   return (Object.is(rounded, -0) ? 0 : rounded).toLocaleString();
 }
 
+function activityTier(status: PlayerActivityStatus): number {
+  return status === 'active' ? 0 : status === 'recent' ? 1 : 2;
+}
+
 export function PlayersPage() {
   const { host = 'tiltyard', playerName } = useParams();
   const navigate = useNavigate();
@@ -109,6 +114,7 @@ export function PlayersPage() {
     !(playerName ? detailUrl && peekCachedJson(detailUrl) : peekCachedJson(overallUrl))
   );
   const [filter, setFilter] = useState('');
+  const [activeFirst, setActiveFirst] = useState(true);
   const [showAllGames, setShowAllGames] = useState(false);
   const [showAllOpponents, setShowAllOpponents] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -195,7 +201,15 @@ export function PlayersPage() {
           avgScore: hasPair && pair[1] > 0 ? pair[0] : null
         };
       })
-      .sort((a, b) => b.elo - a.elo)
+      .sort((a, b) => {
+        if (a.agon !== b.agon) {
+          if (a.agon == null) return 1;
+          if (b.agon == null) return -1;
+          return b.agon - a.agon;
+        }
+        if (a.elo !== b.elo) return b.elo - a.elo;
+        return a.name.localeCompare(b.name);
+      })
       .map((row, idx) => ({ ...row, rank: idx + 1 }));
   }, [overall]);
 
@@ -489,6 +503,14 @@ export function PlayersPage() {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
+        <label className="ggp-toggle-label">
+          <input
+            type="checkbox"
+            checked={activeFirst}
+            onChange={(e) => setActiveFirst(e.target.checked)}
+          />
+          Active first
+        </label>
         <PlayerActivityLegend />
         <span className="ggp-viewer-count">
           {filtered.length.toLocaleString()} {filtered.length === 1 ? 'player' : 'players'}
@@ -499,11 +521,14 @@ export function PlayersPage() {
 
       {ranked.length > 0 && !filter.trim() ? (
         <details className="ggp-chart-details">
-          <summary className="ggp-chart-summary">Top 10 Players by Elo Chart</summary>
+          <summary className="ggp-chart-summary">Top 10 Players by Agon Chart</summary>
           <RatingChart
-            title="Top Players by Elo Rating"
-            items={ranked.map((r) => ({ label: r.name, value: r.elo }))}
+            title="Top Players by Agon Skill"
+            items={ranked
+              .filter((r) => r.agon !== null)
+              .map((r) => ({ label: r.name, value: r.agon as number }))}
             maxBars={10}
+            formatValue={(v) => v.toFixed(3)}
           />
         </details>
       ) : null}
@@ -514,7 +539,22 @@ export function PlayersPage() {
           rows={filtered}
           rowKey={(r) => r.name}
           loading={loading && ranked.length === 0}
-          defaultSort={{ key: 'elo', direction: 'desc' }}
+          defaultSort={{ key: 'agon', direction: 'desc' }}
+          priorityComparator={(a, b) => {
+            if (!activeFirst) return 0;
+            const sa = isRealPlayerName(a.name) ? playerActivity.getStatus(a.name) : 'inactive';
+            const sb = isRealPlayerName(b.name) ? playerActivity.getStatus(b.name) : 'inactive';
+            return activityTier(sa) - activityTier(sb);
+          }}
+          tieBreakComparator={(a, b) => {
+            if (a.agon !== b.agon) {
+              if (a.agon == null) return 1;
+              if (b.agon == null) return -1;
+              return b.agon - a.agon;
+            }
+            if (a.elo !== b.elo) return b.elo - a.elo;
+            return a.name.localeCompare(b.name);
+          }}
           emptyMessage={
             error
               ? 'Unable to load rankings.'
@@ -560,15 +600,6 @@ export function PlayersPage() {
               }
             },
             {
-              key: 'elo',
-              header: 'Elo',
-              sortType: 'number',
-              defaultSortDirection: 'desc',
-              align: 'end',
-              sortValue: (r) => r.elo,
-              render: (r) => formatElo(r.elo)
-            },
-            {
               key: 'agon',
               header: 'Agon',
               sortType: 'number',
@@ -576,6 +607,15 @@ export function PlayersPage() {
               align: 'end',
               sortValue: (r) => r.agon,
               render: (r) => (r.agon !== null ? r.agon.toFixed(3) : '—')
+            },
+            {
+              key: 'elo',
+              header: 'Elo',
+              sortType: 'number',
+              defaultSortDirection: 'desc',
+              align: 'end',
+              sortValue: (r) => r.elo,
+              render: (r) => formatElo(r.elo)
             },
             {
               key: 'matches',

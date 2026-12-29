@@ -492,4 +492,135 @@ describe('ggp-website SPA', () => {
     await waitFor(() => expect(screen.getByText('Reversi')).toBeInTheDocument());
     expect(screen.queryByText('Active Match')).not.toBeInTheDocument();
   });
+
+  it('sorts PlayersPage active -> away -> inactive by Agon desc, puts Agon before Elo, keeps all-time Agon rank, and toggles Active first', async () => {
+    const { fireEvent } = await import('@testing-library/react');
+    const now = Date.now();
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/statistics/') && url.endsWith('/overall')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            eloRank: {
+              ActiveLow: 100,
+              ActiveHigh: 120,
+              AwayLow: 200,
+              AwayHigh: 250,
+              HistMid: 400,
+              HistTop: 500
+            },
+            agonScaledSkill: {
+              ActiveLow: 0.25,
+              ActiveHigh: 0.45,
+              AwayLow: 0.30,
+              AwayHigh: 0.60,
+              HistMid: 0.70,
+              HistTop: 0.98
+            },
+            averageScore: {
+              ActiveLow: [40, 10],
+              ActiveHigh: [50, 12],
+              AwayLow: [45, 8],
+              AwayHigh: [60, 15],
+              HistMid: [70, 20],
+              HistTop: [85, 30]
+            },
+            lastPlayed: {
+              ActiveLow: now - 60_000,
+              ActiveHigh: now - 120_000,
+              AwayLow: now - 2 * 86_400_000,
+              AwayHigh: now - 3 * 86_400_000,
+              HistMid: now - 30 * 86_400_000,
+              HistTop: now - 60 * 86_400_000
+            }
+          })
+        };
+      }
+      if (url.includes('tiltyard.ggp.org/data/players/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ActiveLow: { name: 'ActiveLow', isEnabled: true, activityState: 'active', lastActiveAt: now - 60_000 },
+            ActiveHigh: { name: 'ActiveHigh', isEnabled: true, activityState: 'active', lastActiveAt: now - 120_000 },
+            AwayLow: { name: 'AwayLow', isEnabled: false, activityState: 'recent', lastActiveAt: now - 2 * 86_400_000 },
+            AwayHigh: { name: 'AwayHigh', isEnabled: false, activityState: 'recent', lastActiveAt: now - 3 * 86_400_000 },
+            HistMid: { name: 'HistMid', isEnabled: false, activityState: 'inactive', lastActiveAt: now - 30 * 86_400_000 },
+            HistTop: { name: 'HistTop', isEnabled: false, activityState: 'inactive', lastActiveAt: now - 60 * 86_400_000 }
+          })
+        };
+      }
+      if (url.includes('/query/filter,recent,')) {
+        return { ok: true, status: 200, json: async () => ({ queryMatches: [] }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    render(
+      <MemoryRouter initialEntries={['/view/tiltyard/players/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    const getRowSummary = () =>
+      screen
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => {
+          const cells = within(row).getAllByRole('cell');
+          const rowHeader = within(row).getByRole('rowheader');
+          const name = rowHeader.querySelector('a span:last-child')?.textContent?.trim() ?? rowHeader.textContent?.trim();
+          return { rank: cells[0]?.textContent?.trim(), name };
+        });
+
+    await waitFor(() => {
+      expect(getRowSummary().map((r) => r.name)).toEqual([
+        'ActiveHigh',
+        'ActiveLow',
+        'AwayHigh',
+        'AwayLow',
+        'HistTop',
+        'HistMid'
+      ]);
+    });
+
+    // All-time Agon rank is preserved in # column
+    expect(getRowSummary()).toEqual([
+      { rank: '4', name: 'ActiveHigh' },
+      { rank: '6', name: 'ActiveLow' },
+      { rank: '3', name: 'AwayHigh' },
+      { rank: '5', name: 'AwayLow' },
+      { rank: '1', name: 'HistTop' },
+      { rank: '2', name: 'HistMid' }
+    ]);
+
+    // Agon column header precedes Elo
+    const headers = screen.getAllByRole('columnheader').map((th) => th.textContent?.trim());
+    expect(headers.indexOf('Agon')).toBeGreaterThan(-1);
+    expect(headers.indexOf('Elo')).toBeGreaterThan(headers.indexOf('Agon'));
+
+    // Top 10 Agon chart formats fractional values to 3 decimals
+    const chartSummary = screen.getByText('Top 10 Players by Agon Chart');
+    fireEvent.click(chartSummary);
+    const chartRegion = screen.getByRole('region', { name: 'Top Players by Agon Skill' });
+    expect(within(chartRegion).getByText('0.980')).toBeInTheDocument();
+
+    // Unchecking "Active first" switches to pure all-time Agon descending
+    const toggle = screen.getByRole('checkbox', { name: /Active first/i });
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+
+    await waitFor(() => {
+      expect(getRowSummary().map((r) => r.name)).toEqual([
+        'HistTop',
+        'HistMid',
+        'AwayHigh',
+        'ActiveHigh',
+        'AwayLow',
+        'ActiveLow'
+      ]);
+    });
+  });
 });
