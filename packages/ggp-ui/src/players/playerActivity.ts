@@ -6,13 +6,43 @@ export type PlayerActivityStatus = 'active' | 'recent' | 'inactive';
 export const PLAYER_RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const TILTYARD_HOST_HASH = '90bd08a7df7b8113a45f1e537c1853c3974006b2';
-export const TILTYARD_PLAYERS_URL = 'https://tiltyard.ggp.org/data/players/';
+export const TILTYARD_ORIGIN = 'https://tiltyard.ggp.org';
+export const TILTYARD_PLAYERS_URL = `${TILTYARD_ORIGIN}/data/players/`;
 export const TILTYARD_OVERALL_STATS_URL =
   `https://database.ggp.org/statistics/${TILTYARD_HOST_HASH}/overall`;
 export const TILTYARD_RECENT_MATCHES_URL =
   `https://database.ggp.org/query/filter,recent,${TILTYARD_HOST_HASH}`;
 
 const NON_PLAYER_NAMES = new Set(['', 'human', 'anonymous', 'remotebot']);
+const GOOGLE_THUMB_SIZE_RE = /^(https:\/\/lh\d+\.(?:ggpht|googleusercontent)\.com\/.*)=s25$/i;
+
+export function tiltyardFallbackAvatarUrl(playerName: string): string {
+  return `${TILTYARD_ORIGIN}/api/players/${encodeURIComponent(playerName.trim())}/avatar.svg`;
+}
+
+export function resolveTiltyardAvatarUrl(
+  rawUrl?: string | null,
+  playerName?: string | null,
+  options?: { upgradeThumbSize?: boolean }
+): string | null {
+  const trimmed = (rawUrl ?? '').trim();
+  if (trimmed) {
+    let url = trimmed;
+    if (url.startsWith('/')) {
+      url = `${TILTYARD_ORIGIN}${url}`;
+    } else if (/^http:\/\//i.test(url)) {
+      url = `https://${url.slice('http://'.length)}`;
+    }
+    if (options?.upgradeThumbSize && GOOGLE_THUMB_SIZE_RE.test(url)) {
+      url = url.replace(GOOGLE_THUMB_SIZE_RE, '$1=s64');
+    }
+    if (/^https:\/\//i.test(url) || url.startsWith('data:')) {
+      return url;
+    }
+  }
+  const cleanName = (playerName ?? '').trim();
+  return cleanName ? tiltyardFallbackAvatarUrl(cleanName) : null;
+}
 
 export function isTiltyardHost(hostHashOrSlug?: string | null): boolean {
   if (!hostHashOrSlug) return false;
@@ -37,6 +67,8 @@ export interface TiltyardPlayerActivityInput {
   infoStatus?: string;
   lastActiveAt?: number;
   activityState?: string;
+  imageURL?: string;
+  thumbURL?: string;
 }
 
 interface OverallLastPlayedResponse {
@@ -53,6 +85,8 @@ interface RecentMatchesActivityResponse {
 export interface PlayerActivityEntry {
   status: PlayerActivityStatus;
   lastActiveAt: number | null;
+  avatarUrl?: string | null;
+  thumbUrl?: string | null;
 }
 
 export interface PlayerActivityLookup {
@@ -286,6 +320,13 @@ export function usePlayerActivityMap(options?: UsePlayerActivityMapOptions): Pla
       const ty = tiltyardByName.get(name) ?? null;
       const dbTs = Math.max(overallLastPlayed[name] ?? 0, recentMatchTs[name] ?? 0);
       const entry = computePlayerActivityEntry(ty, dbTs > 0 ? dbTs : null, now);
+      if (ty) {
+        const displayName = ty.name || name;
+        entry.thumbUrl = resolveTiltyardAvatarUrl(ty.thumbURL || ty.imageURL, displayName, {
+          upgradeThumbSize: true
+        });
+        entry.avatarUrl = resolveTiltyardAvatarUrl(ty.imageURL || ty.thumbURL, displayName);
+      }
       exact.set(name, entry);
       lower.set(name.toLowerCase(), entry);
     }

@@ -5,6 +5,7 @@ import {
   DataTable,
   MetricCard,
   PlayerActivityLegend,
+  PlayerAvatar,
   PlayerStatusDot,
   cachedFetchJson,
   isRealPlayerName,
@@ -306,6 +307,13 @@ export function PlayersPage() {
               {detailActivity ? (
                 <PlayerStatusDot status={detailActivity.status} lastActiveAt={detailActivity.lastActiveAt} />
               ) : null}
+              {detailActivity && (detailActivity.avatarUrl || detailActivity.thumbUrl) ? (
+                <PlayerAvatar
+                  name={playerName}
+                  src={detailActivity.avatarUrl ?? detailActivity.thumbUrl}
+                  size="lg"
+                />
+              ) : null}
               {playerName}
               <span className="ggp-viewer-host-prefix"> — {resolveHostLabel(host)}</span>
             </h1>
@@ -440,6 +448,9 @@ export function PlayersPage() {
                             >
                               {entry ? (
                                 <PlayerStatusDot status={entry.status} lastActiveAt={entry.lastActiveAt} size="sm" />
+                              ) : null}
+                              {entry?.thumbUrl ? (
+                                <PlayerAvatar name={r.opponent} src={entry.thumbUrl} size="sm" />
                               ) : null}
                               <span>{r.opponent}</span>
                             </Link>
@@ -606,6 +617,9 @@ export function PlayersPage() {
                     >
                       {entry ? (
                         <PlayerStatusDot status={entry.status} lastActiveAt={entry.lastActiveAt} />
+                      ) : null}
+                      {entry?.thumbUrl ? (
+                        <PlayerAvatar name={r.name} src={entry.thumbUrl} size="md" />
                       ) : null}
                       <span>{r.name}</span>
                     </Link>

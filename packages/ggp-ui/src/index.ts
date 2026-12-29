@@ -85,6 +85,10 @@ export {
 } from './sandbox/SandboxedBoardFrame.js';
 export { SandboxedLogFrame, type SandboxedLogFrameProps } from './sandbox/SandboxedLogFrame.js';
 export {
+  PlayerAvatar,
+  type PlayerAvatarProps
+} from './components/PlayerAvatar.js';
+export {
   PlayerStatusDot,
   PlayerActivityLegend,
   describePlayerActivity,
@@ -99,8 +103,11 @@ export {
   isRealPlayerName,
   isTiltyardHost,
   isTiltyardMatch,
+  resolveTiltyardAvatarUrl,
+  tiltyardFallbackAvatarUrl,
   PLAYER_RECENT_WINDOW_MS,
   TILTYARD_HOST_HASH,
+  TILTYARD_ORIGIN,
   type PlayerActivityStatus,
   type PlayerActivityEntry,
   type PlayerActivityLookup,

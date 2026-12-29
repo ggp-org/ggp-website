@@ -876,7 +876,14 @@ describe('ggp-website SPA', () => {
           ok: true,
           status: 200,
           json: async () => ({
-            'Webplayer-0': { name: 'Webplayer-0', isEnabled: true, activityState: 'active', lastActiveAt: now - 60_000 }
+            'Webplayer-0': {
+              name: 'Webplayer-0',
+              isEnabled: true,
+              activityState: 'active',
+              lastActiveAt: now - 60_000,
+              thumbURL: 'http://lh3.ggpht.com/wp0=s25',
+              imageURL: 'http://lh3.ggpht.com/wp0=s150'
+            }
           })
         };
       }
@@ -893,6 +900,7 @@ describe('ggp-website SPA', () => {
     );
     await waitFor(() => expect(screen.getAllByText('Denis').length).toBeGreaterThan(0));
     expect(dresdenPlayers.container.querySelectorAll('.ggp-player-dot')).toHaveLength(0);
+    expect(dresdenPlayers.container.querySelectorAll('.ggp-player-avatar')).toHaveLength(0);
     expect(screen.queryByRole('checkbox', { name: /Active first/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Player activity key')).not.toBeInTheDocument();
     dresdenPlayers.unmount();
@@ -913,6 +921,11 @@ describe('ggp-website SPA', () => {
     );
     await waitFor(() => expect(screen.getAllByText('Webplayer-0').length).toBeGreaterThan(0));
     expect(tiltyardPlayers.container.querySelectorAll('.ggp-player-dot').length).toBeGreaterThan(0);
+    await waitFor(() => {
+      const avatars = tiltyardPlayers.container.querySelectorAll<HTMLImageElement>('.ggp-player-avatar');
+      expect(avatars.length).toBeGreaterThan(0);
+      expect(avatars[0]?.getAttribute('src')).toBe('https://lh3.ggpht.com/wp0=s64');
+    });
     expect(screen.getByRole('checkbox', { name: /Active first/i })).toBeInTheDocument();
     expect(screen.getByLabelText('Player activity key')).toBeInTheDocument();
     tiltyardPlayers.unmount();

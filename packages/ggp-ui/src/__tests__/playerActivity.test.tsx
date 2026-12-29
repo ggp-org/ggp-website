@@ -1,15 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, renderHook, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import {
   PLAYER_RECENT_WINDOW_MS,
   PlayerActivityLegend,
+  PlayerAvatar,
   PlayerStatusDot,
   TILTYARD_HOST_HASH,
+  TILTYARD_ORIGIN,
   clearGgpCache,
   computePlayerActivityEntry,
   isRealPlayerName,
   isTiltyardHost,
   isTiltyardMatch,
+  resolveTiltyardAvatarUrl,
+  tiltyardFallbackAvatarUrl,
   usePlayerActivityMap
 } from '../index.js';
 
@@ -89,6 +93,39 @@ describe('playerActivity', () => {
     expect(screen.getByLabelText('Player activity key')).toBeInTheDocument();
   });
 
+  it('resolves Tiltyard avatar URLs over HTTPS and upgrades legacy s25 thumbs', () => {
+    expect(resolveTiltyardAvatarUrl('/api/players/Bot/avatar.svg', 'Bot')).toBe(
+      `${TILTYARD_ORIGIN}/api/players/Bot/avatar.svg`
+    );
+    expect(
+      resolveTiltyardAvatarUrl('http://lh3.ggpht.com/abc123=s25', 'Bot', { upgradeThumbSize: true })
+    ).toBe('https://lh3.ggpht.com/abc123=s64');
+    expect(
+      resolveTiltyardAvatarUrl('http://lh3.googleusercontent.com/xyz=s150', 'Bot', { upgradeThumbSize: true })
+    ).toBe('https://lh3.googleusercontent.com/xyz=s150');
+    expect(resolveTiltyardAvatarUrl('', 'My Bot')).toBe(tiltyardFallbackAvatarUrl('My Bot'));
+    expect(tiltyardFallbackAvatarUrl('My Bot')).toBe(`${TILTYARD_ORIGIN}/api/players/My%20Bot/avatar.svg`);
+    expect(resolveTiltyardAvatarUrl('', '')).toBeNull();
+  });
+
+  it('renders PlayerAvatar and falls back once to the identicon SVG on error', () => {
+    const { container } = render(
+      <PlayerAvatar name="SteadyEddie" src="http://lh3.googleusercontent.com/abc=s25" size="md" />
+    );
+    const img = container.querySelector('img.ggp-player-avatar') as HTMLImageElement;
+    expect(img).not.toBeNull();
+    expect(img).toHaveClass('is-md');
+    expect(img.getAttribute('src')).toBe('https://lh3.googleusercontent.com/abc=s64');
+
+    fireEvent.error(img);
+    expect(img.getAttribute('src')).toBe(`${TILTYARD_ORIGIN}/api/players/SteadyEddie/avatar.svg`);
+    expect(img.dataset.fallbackApplied).toBe('1');
+
+    // Second error must not loop
+    fireEvent.error(img);
+    expect(img.getAttribute('src')).toBe(`${TILTYARD_ORIGIN}/api/players/SteadyEddie/avatar.svg`);
+  });
+
   it('scopes activity lookup strictly to Tiltyard hosts and matches, and skips fetches when disabled', async () => {
     expect(isTiltyardHost('tiltyard')).toBe(true);
     expect(isTiltyardHost('Tiltyard')).toBe(true);
@@ -113,12 +150,24 @@ describe('playerActivity', () => {
 
     const enabled = renderHook(() =>
       usePlayerActivityMap({
-        tiltyardPlayers: [{ name: 'Webplayer-0', isEnabled: true, activityState: 'active' }],
-        overallLastPlayed: {}
+        tiltyardPlayers: [
+          {
+            name: 'Webplayer-0',
+            isEnabled: true,
+            activityState: 'active',
+            thumbURL: 'http://lh3.ggpht.com/wp0=s25',
+            imageURL: 'http://lh3.ggpht.com/wp0=s150'
+          }
+        ],
+        overallLastPlayed: { OldStatsOnly: NOW - 10_000 }
       })
     );
     await waitFor(() => expect(enabled.result.current.loaded).toBe(true));
-    expect(enabled.result.current.getTiltyardEntry('Webplayer-0')?.status).toBe('active');
+    const wp0 = enabled.result.current.getTiltyardEntry('Webplayer-0');
+    expect(wp0?.status).toBe('active');
+    expect(wp0?.thumbUrl).toBe('https://lh3.ggpht.com/wp0=s64');
+    expect(wp0?.avatarUrl).toBe('https://lh3.ggpht.com/wp0=s150');
+    expect(enabled.result.current.getTiltyardEntry('OldStatsOnly')?.thumbUrl).toBeUndefined();
     expect(enabled.result.current.getTiltyardEntry('DresdenOnlyBot')).toBeNull();
   });
 });

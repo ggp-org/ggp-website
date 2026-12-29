@@ -2198,6 +2198,32 @@ a:hover {
   min-inline-size: 0;
 }
 
+.ggp-player-avatar {
+  display: inline-block;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 5px;
+  object-fit: cover;
+  flex-shrink: 0;
+  vertical-align: middle;
+  margin-inline-end: 0.45rem;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ggp-player-avatar.is-sm {
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 4px;
+  margin-inline-end: 0.35rem;
+}
+
+.ggp-player-avatar.is-lg {
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 7px;
+  margin-inline-end: 0.5rem;
+}
+
 .ggp-player-legend {
   display: inline-flex;
   align-items: center;
