@@ -403,4 +403,93 @@ describe('ggp-website SPA', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('renders LivePage with real game names from filterActive without falling back to Active Match', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/query/filterActive,recent,')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            queryMatches: [
+              {
+                matchURL: 'https://matches.ggp.org/matches/cd8d3bab9672d11eb3396401abdd3e2dc68e8b4e/',
+                matchId: 'tiltyard.hexPie.1',
+                gameMetaURL: 'https://games.ggp.org/base/games/hexPie/v0/',
+                playerNamesFromHost: ['Webplayer-2', 'Webplayer-1'],
+                moveCount: 62,
+                startTime: 1700000000000
+              },
+              {
+                matchURL: 'https://matches.ggp.org/matches/fa54c96d9ab87b02636160d0908185a5fa3b731b/',
+                matchId: 'tiltyard.reversi.2',
+                gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
+                playerNamesFromHost: ['Webplayer-3', 'Webplayer-2'],
+                moveCount: 54,
+                startTime: 1699990000000
+              }
+            ]
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    render(
+      <MemoryRouter initialEntries={['/view/tiltyard/live/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByText('Hex Pie')).toBeInTheDocument());
+    expect(screen.getByText('Reversi')).toBeInTheDocument();
+    expect(screen.queryByText('Active Match')).not.toBeInTheDocument();
+  });
+
+  it('hydrates missing game names from matches.ggp.org when falling back to filterActiveSet', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/query/filterActive,recent,')) {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
+      if (url.includes('/query/filterActiveSet,recent,')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            queryMatches: [
+              'https://matches.ggp.org/matches/fa54c96d9ab87b02636160d0908185a5fa3b731b/'
+            ]
+          })
+        };
+      }
+      if (url.includes('/query/filter,recent,')) {
+        return { ok: true, status: 200, json: async () => ({ queryMatches: [] }) };
+      }
+      if (url.includes('matches.ggp.org/matches/fa54c96d9ab87b02636160d0908185a5fa3b731b/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            matchId: 'tiltyard.reversi.2',
+            gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
+            playerNamesFromHost: ['Webplayer-3', 'Webplayer-2'],
+            moves: [['a', 'b'], ['c', 'd']],
+            startTime: 1699990000000
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    render(
+      <MemoryRouter initialEntries={['/view/tiltyard/live/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByText('Reversi')).toBeInTheDocument());
+    expect(screen.queryByText('Active Match')).not.toBeInTheDocument();
+  });
 });

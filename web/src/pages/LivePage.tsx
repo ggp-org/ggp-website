@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   AlertBanner,
@@ -6,7 +6,6 @@ import {
   StatusBadge,
   cachedFetchJson,
   extractMatchKeyFromUrl,
-  peekCachedJson,
   usePlayerActivityMap
 } from '@ggp/ui';
 import { API_CONFIG, formatGameKey, resolveHostHash, resolveHostLabel } from '../config.js';
@@ -19,8 +18,22 @@ import {
   type CondensedMatch
 } from './MatchesPage.js';
 
-interface RecentQueryResponse {
+interface MatchQueryResponse {
   queryMatches?: CondensedMatch[];
+}
+
+interface ActiveSetResponse {
+  queryMatches?: string[];
+}
+
+interface FullMatchTranscript {
+  matchId?: string;
+  gameMetaURL?: string;
+  playerNamesFromHost?: string[];
+  moves?: unknown[];
+  startTime?: number;
+  isCompleted?: boolean;
+  isAborted?: boolean;
 }
 
 interface LiveRow {
@@ -29,15 +42,59 @@ interface LiveRow {
   meta?: CondensedMatch;
 }
 
+function rowFromCondensed(m: CondensedMatch): LiveRow {
+  const url =
+    m.matchURL ||
+    (m.matchId ? `${API_CONFIG.matchesUrl}/matches/${encodeURIComponent(m.matchId)}/` : '');
+  const matchKey =
+    extractMatchKeyFromUrl(m.matchURL, m.matchId) || url.split('/').filter(Boolean).pop() || url;
+  return { url: url || matchKey, matchKey, meta: m };
+}
+
+async function hydrateMissingMeta(rows: LiveRow[]): Promise<LiveRow[]> {
+  const missing = rows.filter((r) => !r.meta?.gameMetaURL && r.matchKey);
+  if (missing.length === 0) return rows;
+
+  const hydratedByKey = new Map<string, CondensedMatch>();
+  await Promise.all(
+    missing.map(async (r) => {
+      try {
+        const resp = await fetch(
+          `${API_CONFIG.matchesUrl}/matches/${encodeURIComponent(r.matchKey)}/`,
+          { cache: 'no-store' }
+        );
+        if (!resp.ok) return;
+        const full = (await resp.json()) as FullMatchTranscript;
+        hydratedByKey.set(r.matchKey, {
+          ...r.meta,
+          matchURL: r.url,
+          matchId: full.matchId ?? r.meta?.matchId,
+          gameMetaURL: full.gameMetaURL ?? r.meta?.gameMetaURL,
+          playerNamesFromHost: full.playerNamesFromHost ?? r.meta?.playerNamesFromHost,
+          moveCount: Array.isArray(full.moves) ? full.moves.length : r.meta?.moveCount,
+          startTime: full.startTime ?? r.meta?.startTime,
+          isCompleted: full.isCompleted ?? r.meta?.isCompleted,
+          isAborted: full.isAborted ?? r.meta?.isAborted
+        });
+      } catch {
+        // Ignore single-match hydration failure; row keeps whatever metadata it already has.
+      }
+    })
+  );
+
+  if (hydratedByKey.size === 0) return rows;
+  return rows.map((r) => {
+    const meta = hydratedByKey.get(r.matchKey);
+    return meta ? { ...r, meta } : r;
+  });
+}
+
 export function LivePage() {
   const { host = 'tiltyard' } = useParams();
   const hostHash = resolveHostHash(host);
   const recentUrl = `${API_CONFIG.databaseUrl}/query/filter,recent,${encodeURIComponent(hostHash)}`;
   const playerActivity = usePlayerActivityMap();
-  const [matchUrls, setMatchUrls] = useState<string[]>([]);
-  const [recentMatches, setRecentMatches] = useState<CondensedMatch[]>(
-    () => peekCachedJson<RecentQueryResponse>(recentUrl, 300_000)?.queryMatches ?? []
-  );
+  const [rows, setRows] = useState<LiveRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,50 +103,66 @@ export function LivePage() {
     setLoading(true);
     setError(null);
 
-    const activeReq = fetch(
-      `${API_CONFIG.databaseUrl}/query/filterActiveSet,recent,${encodeURIComponent(hostHash)}`
-    ).then((r) => {
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.json() as Promise<{ queryMatches?: string[] }>;
-    });
+    async function loadActive() {
+      const encodedHost = encodeURIComponent(hostHash);
+      const primaryResp = await fetch(
+        `${API_CONFIG.databaseUrl}/query/filterActive,recent,${encodedHost}`,
+        { cache: 'no-store' }
+      );
 
-    const recentReq = cachedFetchJson<RecentQueryResponse>(recentUrl, {
-      freshTtlMs: 30_000,
-      staleTtlMs: 300_000
-    }).catch(() => null);
-
-    Promise.all([activeReq, recentReq])
-      .then(([activeData, recentData]) => {
-        if (cancelled) return;
-        setMatchUrls(activeData.queryMatches ?? []);
-        if (recentData?.queryMatches) {
-          setRecentMatches(recentData.queryMatches);
+      let initialRows: LiveRow[];
+      if (primaryResp.ok) {
+        const data = (await primaryResp.json()) as MatchQueryResponse;
+        initialRows = (data.queryMatches ?? []).map(rowFromCondensed);
+      } else if (primaryResp.status === 404) {
+        // Graceful fallback for environments that only expose legacy filterActiveSet.
+        const [activeResp, recentData] = await Promise.all([
+          fetch(`${API_CONFIG.databaseUrl}/query/filterActiveSet,recent,${encodedHost}`, {
+            cache: 'no-store'
+          }).then((r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.json() as Promise<ActiveSetResponse>;
+          }),
+          cachedFetchJson<MatchQueryResponse>(recentUrl, {
+            freshTtlMs: 30_000,
+            staleTtlMs: 300_000
+          }).catch(() => null)
+        ]);
+        const byKey = new Map<string, CondensedMatch>();
+        for (const m of recentData?.queryMatches ?? []) {
+          const k = extractMatchKeyFromUrl(m.matchURL, m.matchId);
+          if (k) byKey.set(k, m);
         }
+        initialRows = (activeResp.queryMatches ?? []).map((url) => {
+          const matchKey =
+            extractMatchKeyFromUrl(url) || url.split('/').filter(Boolean).pop() || url;
+          return { url, matchKey, meta: byKey.get(matchKey) };
+        });
+      } else {
+        throw new Error(`HTTP ${primaryResp.status}`);
+      }
+
+      if (cancelled) return;
+      setRows(initialRows);
+      setLoading(false);
+
+      const hydrated = await hydrateMissingMeta(initialRows);
+      if (!cancelled && hydrated !== initialRows) {
+        setRows(hydrated);
+      }
+    }
+
+    loadActive().catch((err: unknown) => {
+      if (!cancelled) {
+        setError(err instanceof Error ? err.message : 'Failed loading active matches');
         setLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed loading active matches');
-          setLoading(false);
-        }
-      });
+      }
+    });
 
     return () => {
       cancelled = true;
     };
   }, [hostHash, recentUrl]);
-
-  const rows = useMemo<LiveRow[]>(() => {
-    const byKey = new Map<string, CondensedMatch>();
-    for (const m of recentMatches) {
-      const k = extractMatchKeyFromUrl(m.matchURL, m.matchId);
-      if (k) byKey.set(k, m);
-    }
-    return matchUrls.map((url) => {
-      const matchKey = extractMatchKeyFromUrl(url) || url.split('/').filter(Boolean).pop() || url;
-      return { url, matchKey, meta: byKey.get(matchKey) };
-    });
-  }, [matchUrls, recentMatches]);
 
   return (
     <div className="ggp-stack ggp-viewer-page">
