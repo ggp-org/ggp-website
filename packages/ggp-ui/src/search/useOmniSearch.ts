@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { cachedFetchJson } from '../cache/cachedFetch.js';
+import { cachedFetchJson, peekCachedJson } from '../cache/cachedFetch.js';
 import {
   computePlayerActivityEntry,
   extractRecentMatchPlayerTimestamps,
@@ -128,6 +128,7 @@ interface LoadedGlobalIndex {
 }
 
 let cachedIndexPromise: Promise<LoadedGlobalIndex> | null = null;
+let cachedIndexValue: LoadedGlobalIndex | null = null;
 
 export function normalizeGameKey(gameMetaUrl?: string): string | null {
   if (!gameMetaUrl) return null;
@@ -404,6 +405,289 @@ async function fetchJsonSafe<T>(url: string, freshTtlMs = 300_000): Promise<T | 
   }
 }
 
+const INDEX_URLS = {
+  baseMeta: 'https://games.ggp.org/base/games/metadata',
+  dresdenMeta: 'https://games.ggp.org/dresden/games/metadata',
+  stanfordMeta: 'https://games.ggp.org/stanford/games/metadata',
+  tiltyardStats: 'https://database.ggp.org/statistics/90bd08a7df7b8113a45f1e537c1853c3974006b2/overall',
+  allStats: 'https://database.ggp.org/statistics/all/overall',
+  tiltyardPlayers: 'https://tiltyard.ggp.org/data/players/',
+  tournaments: 'https://tiltyard.ggp.org/data/tournaments/',
+  recentMatches: 'https://database.ggp.org/query/filter,recent,all',
+  tiltyardRequested:
+    'https://database.ggp.org/query/filterTournament,recent,90bd08a7df7b8113a45f1e537c1853c3974006b2,tiltyard_requested',
+  tiltyardLive: 'https://tiltyard.ggp.org/api/matches'
+} as const;
+
+type RawTournamentsResponse = Array<{
+  id?: string;
+  name?: string;
+  hasBegun?: boolean;
+  hasFinished?: boolean;
+  players?: string[];
+}>;
+
+interface GlobalIndexPayloads {
+  baseMeta: Record<string, RawGameMeta> | null;
+  dresdenMeta: Record<string, RawGameMeta> | null;
+  stanfordMeta: Record<string, RawGameMeta> | null;
+  tiltyardStats: OverallStatsResponse | null;
+  allStats: OverallStatsResponse | null;
+  tiltyardPlayersRaw: Record<string, RawTiltyardPlayer> | null;
+  tournamentsRaw: RawTournamentsResponse | null;
+  recentRaw: { queryMatches?: RawMatchSummary[] } | null;
+  tiltyardRequestedRaw: { queryMatches?: RawMatchSummary[] } | null;
+  tiltyardLiveRaw: RawMatchSummary[] | null;
+}
+
+function buildGlobalIndex({
+  baseMeta,
+  dresdenMeta,
+  stanfordMeta,
+  tiltyardStats,
+  allStats,
+  tiltyardPlayersRaw,
+  tournamentsRaw,
+  recentRaw,
+  tiltyardRequestedRaw,
+  tiltyardLiveRaw
+}: GlobalIndexPayloads): LoadedGlobalIndex {
+  // Aggregate recorded matches per normalized "<repo>:<key>" without double-counting http/https for the same version
+  const versionCounts = new Map<string, number>();
+  const ingestGameCounts = (stats: OverallStatsResponse | null) => {
+    const avgMoves = stats?.averageMoves;
+    if (!avgMoves) return;
+    for (const [rawUrl, tuple] of Object.entries(avgMoves)) {
+      if (!Array.isArray(tuple) || tuple.length < 2 || typeof tuple[1] !== 'number' || !Number.isFinite(tuple[1])) {
+        continue;
+      }
+      const vKey = normalizeGameVersionKey(rawUrl);
+      if (!vKey) continue;
+      const prev = versionCounts.get(vKey) ?? 0;
+      if (tuple[1] > prev) {
+        versionCounts.set(vKey, tuple[1]);
+      }
+    }
+  };
+  ingestGameCounts(allStats);
+  ingestGameCounts(tiltyardStats);
+
+  const recordedMatchesByGame = new Map<string, number>();
+  for (const [vKey, count] of versionCounts.entries()) {
+    const lastColon = vKey.lastIndexOf(':');
+    const baseKey = lastColon > 0 ? vKey.slice(0, lastColon) : vKey;
+    recordedMatchesByGame.set(baseKey, (recordedMatchesByGame.get(baseKey) ?? 0) + count);
+  }
+
+  // Aggregate human-chosen online games from tiltyard_requested, kiosk.*, and live hosted Tiltyard matches
+  const humanOnlineByGame = new Map<string, number>();
+  const seenHumanMatchIds = new Set<string>();
+  const countHumanMatch = (m: RawMatchSummary, forceHuman: boolean) => {
+    const id = extractMatchKeyFromUrl(m.matchURL, m.matchKey || m.matchId);
+    if (id && seenHumanMatchIds.has(id)) return;
+    const isHuman =
+      forceHuman ||
+      m.tournamentNameFromHost === 'tiltyard_requested' ||
+      (m.matchId ?? '').startsWith('kiosk.');
+    if (!isHuman) return;
+    const gKey = normalizeGameKey(m.gameMetaURL);
+    if (!gKey) return;
+    if (id) seenHumanMatchIds.add(id);
+    humanOnlineByGame.set(gKey, (humanOnlineByGame.get(gKey) ?? 0) + 1);
+  };
+  for (const m of tiltyardRequestedRaw?.queryMatches ?? []) countHumanMatch(m, true);
+  for (const m of Array.isArray(tiltyardLiveRaw) ? tiltyardLiveRaw : []) countHumanMatch(m, true);
+  for (const m of recentRaw?.queryMatches ?? []) countHumanMatch(m, false);
+
+  const rulesets: CachedRuleset[] = [];
+  const pushRepo = (repo: 'base' | 'dresden' | 'stanford', data: Record<string, RawGameMeta> | null) => {
+    if (!data) return;
+    for (const [key, meta] of Object.entries(data)) {
+      const gameName = meta.gameName?.trim() || key;
+      const normKey = `${repo}:${key.toLowerCase()}`;
+      const aliases = [
+        ...expandSearchVariants(gameName),
+        ...expandSearchVariants(key)
+      ];
+      rulesets.push({
+        repo,
+        key,
+        gameName,
+        numRoles: meta.numRoles,
+        curator: meta.curator,
+        hasVisual: Boolean(meta.stylesheet),
+        hasUi: Boolean(meta.user_interface),
+        recordedMatches: recordedMatchesByGame.get(normKey) ?? 0,
+        humanOnlineMatches: humanOnlineByGame.get(normKey) ?? 0,
+        searchText: `${gameName} ${key} ${repo} ${meta.curator ?? ''} ${(meta.roleNames ?? []).join(' ')} ${aliases.join(' ')}`.toLowerCase()
+      });
+    }
+  };
+  pushRepo('base', baseMeta);
+  pushRepo('dresden', dresdenMeta);
+  pushRepo('stanford', stanfordMeta);
+  rulesets.sort((a, b) => a.gameName.localeCompare(b.gameName));
+
+  // Merge players from Tiltyard registry (active/inactive) + overall stats (Elo, Agon, match counts)
+  const nowForPlayers = Date.now();
+  const recentPlayerTs = extractRecentMatchPlayerTimestamps([
+    ...(recentRaw?.queryMatches ?? []),
+    ...(tiltyardRequestedRaw?.queryMatches ?? [])
+  ]);
+  const tiltyardByName = new Map<string, RawTiltyardPlayer>();
+  const playerMap = new Map<string, CachedPlayer>();
+  const ensurePlayer = (name: string): CachedPlayer => {
+    let existing = playerMap.get(name);
+    if (!existing) {
+      existing = {
+        name,
+        isActive: false,
+        activityStatus: 'inactive',
+        lastActiveAt: null,
+        isRegisteredForTourney: false,
+        searchText: name.toLowerCase()
+      };
+      playerMap.set(name, existing);
+    }
+    return existing;
+  };
+
+  if (tiltyardPlayersRaw && typeof tiltyardPlayersRaw === 'object') {
+    for (const [rawKey, p] of Object.entries(tiltyardPlayersRaw)) {
+      const name = p?.name?.trim() || rawKey;
+      if (!name) continue;
+      tiltyardByName.set(name, { ...p, name });
+      const entry = ensurePlayer(name);
+      if (p?.isRegisteredForTourney) entry.isRegisteredForTourney = true;
+    }
+  }
+
+  const ingestStats = (stats: OverallStatsResponse | null) => {
+    if (!stats) return;
+    const names = new Set<string>([
+      ...(stats.observedPlayers ?? []),
+      ...Object.keys(stats.eloRank ?? {}),
+      ...Object.keys(stats.agonScaledSkill ?? {}),
+      ...Object.keys(stats.eloRatings ?? {}),
+      ...Object.keys(stats.playerRatings ?? {})
+    ]);
+    for (const name of names) {
+      if (!name) continue;
+      const entry = ensurePlayer(name);
+      const rawElo =
+        stats.eloRank?.[name] ??
+        stats.eloRatings?.[name] ??
+        stats.playerRatings?.[name] ??
+        stats.playerStats?.[name]?.elo ??
+        stats.playerStats?.[name]?.rating;
+      if (entry.elo == null && typeof rawElo === 'number' && Number.isFinite(rawElo)) {
+        entry.elo = rawElo;
+      }
+      const rawAgon = stats.agonScaledSkill?.[name];
+      if (entry.agon == null && typeof rawAgon === 'number' && Number.isFinite(rawAgon)) {
+        entry.agon = rawAgon;
+      }
+      const countCandidates = [
+        getTupleCount(stats.averageScore, name),
+        getTupleCount(stats.errorRateForPlayer, name),
+        stats.playerStats?.[name]?.matches
+      ].filter((c): c is number => typeof c === 'number' && Number.isFinite(c) && c > 0);
+      if (countCandidates.length > 0) {
+        const bestCount = Math.max(...countCandidates);
+        entry.matches = Math.max(entry.matches ?? 0, bestCount);
+      }
+      const rawLastPlayed = stats.lastPlayed?.[name];
+      if (typeof rawLastPlayed === 'number' && Number.isFinite(rawLastPlayed) && rawLastPlayed > (entry.lastActiveAt ?? 0)) {
+        entry.lastActiveAt = rawLastPlayed;
+      }
+    }
+  };
+  ingestStats(tiltyardStats);
+  ingestStats(allStats);
+
+  for (const entry of playerMap.values()) {
+    const ty = tiltyardByName.get(entry.name) ?? null;
+    const dbTs = Math.max(entry.lastActiveAt ?? 0, recentPlayerTs[entry.name] ?? 0);
+    const computed = computePlayerActivityEntry(ty, dbTs > 0 ? dbTs : null, nowForPlayers);
+    entry.activityStatus = computed.status;
+    entry.lastActiveAt = computed.lastActiveAt;
+    entry.isActive = computed.status === 'active';
+  }
+
+  const players = Array.from(playerMap.values()).sort(
+    (a, b) => computePlayerBoost(b) - computePlayerBoost(a) || a.name.localeCompare(b.name)
+  );
+
+  const tournaments: CachedTournament[] = Array.isArray(tournamentsRaw)
+    ? tournamentsRaw.map((t, idx) => {
+        const id = t.id || `tournament-${idx}`;
+        const name = t.name || id;
+        const status = t.hasFinished ? 'Completed' : t.hasBegun ? 'In Progress' : 'Scheduled';
+        const playerList = Array.isArray(t.players) ? t.players : [];
+        return {
+          id,
+          name,
+          playerCount: playerList.length,
+          status,
+          searchText: `${name} ${id} ${playerList.join(' ')}`.toLowerCase()
+        };
+      })
+    : [];
+
+  // Deduplicate and merge recent matches from database, tiltyard_requested, and live hosted matches
+  const recentMap = new Map<string, CachedMatch>();
+  const addRecent = (raw: RawMatchSummary) => {
+    const mapped = mapMatchToCached(raw);
+    if (!mapped) return;
+    const existing = recentMap.get(mapped.item.id);
+    if (!existing || (mapped.startTime ?? 0) > (existing.startTime ?? 0)) {
+      recentMap.set(mapped.item.id, mapped);
+    }
+  };
+  for (const m of Array.isArray(tiltyardLiveRaw) ? tiltyardLiveRaw : []) addRecent(m);
+  for (const m of recentRaw?.queryMatches ?? []) addRecent(m);
+  for (const m of tiltyardRequestedRaw?.queryMatches ?? []) addRecent(m);
+
+  const recentMatches = Array.from(recentMap.values())
+    .sort(
+      (a, b) =>
+        computeMatchBoost(b) - computeMatchBoost(a) ||
+        (b.startTime ?? 0) - (a.startTime ?? 0)
+    )
+    .slice(0, 40);
+
+  return { rulesets, players, tournaments, recentMatches };
+}
+
+function peekGlobalIndex(): LoadedGlobalIndex | null {
+  if (cachedIndexValue) return cachedIndexValue;
+
+  const baseMeta = peekCachedJson<Record<string, RawGameMeta>>(INDEX_URLS.baseMeta, 900_000);
+  const tiltyardStats = peekCachedJson<OverallStatsResponse>(INDEX_URLS.tiltyardStats, 600_000);
+  const tiltyardPlayersRaw = peekCachedJson<Record<string, RawTiltyardPlayer>>(INDEX_URLS.tiltyardPlayers, 600_000);
+  const tournamentsRaw = peekCachedJson<RawTournamentsResponse>(INDEX_URLS.tournaments, 600_000);
+  const recentRaw = peekCachedJson<{ queryMatches?: RawMatchSummary[] }>(INDEX_URLS.recentMatches, 600_000);
+
+  if (!baseMeta || !tiltyardStats || !tiltyardPlayersRaw || !tournamentsRaw || !recentRaw) {
+    return null;
+  }
+
+  const built = buildGlobalIndex({
+    baseMeta,
+    dresdenMeta: peekCachedJson<Record<string, RawGameMeta>>(INDEX_URLS.dresdenMeta, 900_000),
+    stanfordMeta: peekCachedJson<Record<string, RawGameMeta>>(INDEX_URLS.stanfordMeta, 900_000),
+    tiltyardStats,
+    allStats: peekCachedJson<OverallStatsResponse>(INDEX_URLS.allStats, 600_000),
+    tiltyardPlayersRaw,
+    tournamentsRaw,
+    recentRaw,
+    tiltyardRequestedRaw: peekCachedJson<{ queryMatches?: RawMatchSummary[] }>(INDEX_URLS.tiltyardRequested, 600_000),
+    tiltyardLiveRaw: peekCachedJson<RawMatchSummary[]>(INDEX_URLS.tiltyardLive, 600_000)
+  });
+  cachedIndexValue = built;
+  return built;
+}
+
 function loadGlobalIndex(): Promise<LoadedGlobalIndex> {
   if (cachedIndexPromise) return cachedIndexPromise;
   cachedIndexPromise = (async () => {
@@ -419,258 +703,60 @@ function loadGlobalIndex(): Promise<LoadedGlobalIndex> {
       tiltyardRequestedRaw,
       tiltyardLiveRaw
     ] = await Promise.all([
-      fetchJsonSafe<Record<string, RawGameMeta>>('https://games.ggp.org/base/games/metadata', 300_000),
-      fetchJsonSafe<Record<string, RawGameMeta>>('https://games.ggp.org/dresden/games/metadata', 300_000),
-      fetchJsonSafe<Record<string, RawGameMeta>>('https://games.ggp.org/stanford/games/metadata', 300_000),
-      fetchJsonSafe<OverallStatsResponse>(
-        'https://database.ggp.org/statistics/90bd08a7df7b8113a45f1e537c1853c3974006b2/overall',
-        120_000
-      ),
-      fetchJsonSafe<OverallStatsResponse>('https://database.ggp.org/statistics/all/overall', 120_000),
-      fetchJsonSafe<Record<string, RawTiltyardPlayer>>('https://tiltyard.ggp.org/data/players/', 120_000),
-      fetchJsonSafe<Array<{ id?: string; name?: string; hasBegun?: boolean; hasFinished?: boolean; players?: string[] }>>(
-        'https://tiltyard.ggp.org/data/tournaments/',
-        120_000
-      ),
-      fetchJsonSafe<{ queryMatches?: RawMatchSummary[] }>(
-        'https://database.ggp.org/query/filter,recent,all',
-        30_000
-      ),
-      fetchJsonSafe<{ queryMatches?: RawMatchSummary[] }>(
-        'https://database.ggp.org/query/filterTournament,recent,90bd08a7df7b8113a45f1e537c1853c3974006b2,tiltyard_requested',
-        120_000
-      ),
-      fetchJsonSafe<RawMatchSummary[]>('https://tiltyard.ggp.org/api/matches', 30_000)
+      fetchJsonSafe<Record<string, RawGameMeta>>(INDEX_URLS.baseMeta, 300_000),
+      fetchJsonSafe<Record<string, RawGameMeta>>(INDEX_URLS.dresdenMeta, 300_000),
+      fetchJsonSafe<Record<string, RawGameMeta>>(INDEX_URLS.stanfordMeta, 300_000),
+      fetchJsonSafe<OverallStatsResponse>(INDEX_URLS.tiltyardStats, 120_000),
+      fetchJsonSafe<OverallStatsResponse>(INDEX_URLS.allStats, 120_000),
+      fetchJsonSafe<Record<string, RawTiltyardPlayer>>(INDEX_URLS.tiltyardPlayers, 120_000),
+      fetchJsonSafe<RawTournamentsResponse>(INDEX_URLS.tournaments, 120_000),
+      fetchJsonSafe<{ queryMatches?: RawMatchSummary[] }>(INDEX_URLS.recentMatches, 30_000),
+      fetchJsonSafe<{ queryMatches?: RawMatchSummary[] }>(INDEX_URLS.tiltyardRequested, 120_000),
+      fetchJsonSafe<RawMatchSummary[]>(INDEX_URLS.tiltyardLive, 30_000)
     ]);
 
-    // Aggregate recorded matches per normalized "<repo>:<key>" without double-counting http/https for the same version
-    const versionCounts = new Map<string, number>();
-    const ingestGameCounts = (stats: OverallStatsResponse | null) => {
-      const avgMoves = stats?.averageMoves;
-      if (!avgMoves) return;
-      for (const [rawUrl, tuple] of Object.entries(avgMoves)) {
-        if (!Array.isArray(tuple) || tuple.length < 2 || typeof tuple[1] !== 'number' || !Number.isFinite(tuple[1])) {
-          continue;
-        }
-        const vKey = normalizeGameVersionKey(rawUrl);
-        if (!vKey) continue;
-        const prev = versionCounts.get(vKey) ?? 0;
-        if (tuple[1] > prev) {
-          versionCounts.set(vKey, tuple[1]);
-        }
-      }
-    };
-    ingestGameCounts(allStats);
-    ingestGameCounts(tiltyardStats);
-
-    const recordedMatchesByGame = new Map<string, number>();
-    for (const [vKey, count] of versionCounts.entries()) {
-      const lastColon = vKey.lastIndexOf(':');
-      const baseKey = lastColon > 0 ? vKey.slice(0, lastColon) : vKey;
-      recordedMatchesByGame.set(baseKey, (recordedMatchesByGame.get(baseKey) ?? 0) + count);
-    }
-
-    // Aggregate human-chosen online games from tiltyard_requested, kiosk.*, and live hosted Tiltyard matches
-    const humanOnlineByGame = new Map<string, number>();
-    const seenHumanMatchIds = new Set<string>();
-    const countHumanMatch = (m: RawMatchSummary, forceHuman: boolean) => {
-      const id = extractMatchKeyFromUrl(m.matchURL, m.matchKey || m.matchId);
-      if (id && seenHumanMatchIds.has(id)) return;
-      const isHuman =
-        forceHuman ||
-        m.tournamentNameFromHost === 'tiltyard_requested' ||
-        (m.matchId ?? '').startsWith('kiosk.');
-      if (!isHuman) return;
-      const gKey = normalizeGameKey(m.gameMetaURL);
-      if (!gKey) return;
-      if (id) seenHumanMatchIds.add(id);
-      humanOnlineByGame.set(gKey, (humanOnlineByGame.get(gKey) ?? 0) + 1);
-    };
-    for (const m of tiltyardRequestedRaw?.queryMatches ?? []) countHumanMatch(m, true);
-    for (const m of Array.isArray(tiltyardLiveRaw) ? tiltyardLiveRaw : []) countHumanMatch(m, true);
-    for (const m of recentRaw?.queryMatches ?? []) countHumanMatch(m, false);
-
-    const rulesets: CachedRuleset[] = [];
-    const pushRepo = (repo: 'base' | 'dresden' | 'stanford', data: Record<string, RawGameMeta> | null) => {
-      if (!data) return;
-      for (const [key, meta] of Object.entries(data)) {
-        const gameName = meta.gameName?.trim() || key;
-        const normKey = `${repo}:${key.toLowerCase()}`;
-        const aliases = [
-          ...expandSearchVariants(gameName),
-          ...expandSearchVariants(key)
-        ];
-        rulesets.push({
-          repo,
-          key,
-          gameName,
-          numRoles: meta.numRoles,
-          curator: meta.curator,
-          hasVisual: Boolean(meta.stylesheet),
-          hasUi: Boolean(meta.user_interface),
-          recordedMatches: recordedMatchesByGame.get(normKey) ?? 0,
-          humanOnlineMatches: humanOnlineByGame.get(normKey) ?? 0,
-          searchText: `${gameName} ${key} ${repo} ${meta.curator ?? ''} ${(meta.roleNames ?? []).join(' ')} ${aliases.join(' ')}`.toLowerCase()
-        });
-      }
-    };
-    pushRepo('base', baseMeta);
-    pushRepo('dresden', dresdenMeta);
-    pushRepo('stanford', stanfordMeta);
-    rulesets.sort((a, b) => a.gameName.localeCompare(b.gameName));
-
-    // Merge players from Tiltyard registry (active/inactive) + overall stats (Elo, Agon, match counts)
-    const nowForPlayers = Date.now();
-    const recentPlayerTs = extractRecentMatchPlayerTimestamps([
-      ...(recentRaw?.queryMatches ?? []),
-      ...(tiltyardRequestedRaw?.queryMatches ?? [])
-    ]);
-    const tiltyardByName = new Map<string, RawTiltyardPlayer>();
-    const playerMap = new Map<string, CachedPlayer>();
-    const ensurePlayer = (name: string): CachedPlayer => {
-      let existing = playerMap.get(name);
-      if (!existing) {
-        existing = {
-          name,
-          isActive: false,
-          activityStatus: 'inactive',
-          lastActiveAt: null,
-          isRegisteredForTourney: false,
-          searchText: name.toLowerCase()
-        };
-        playerMap.set(name, existing);
-      }
-      return existing;
-    };
-
-    if (tiltyardPlayersRaw && typeof tiltyardPlayersRaw === 'object') {
-      for (const [rawKey, p] of Object.entries(tiltyardPlayersRaw)) {
-        const name = p?.name?.trim() || rawKey;
-        if (!name) continue;
-        tiltyardByName.set(name, { ...p, name });
-        const entry = ensurePlayer(name);
-        if (p?.isRegisteredForTourney) entry.isRegisteredForTourney = true;
-      }
-    }
-
-    const ingestStats = (stats: OverallStatsResponse | null) => {
-      if (!stats) return;
-      const names = new Set<string>([
-        ...(stats.observedPlayers ?? []),
-        ...Object.keys(stats.eloRank ?? {}),
-        ...Object.keys(stats.agonScaledSkill ?? {}),
-        ...Object.keys(stats.eloRatings ?? {}),
-        ...Object.keys(stats.playerRatings ?? {})
-      ]);
-      for (const name of names) {
-        if (!name) continue;
-        const entry = ensurePlayer(name);
-        const rawElo =
-          stats.eloRank?.[name] ??
-          stats.eloRatings?.[name] ??
-          stats.playerRatings?.[name] ??
-          stats.playerStats?.[name]?.elo ??
-          stats.playerStats?.[name]?.rating;
-        if (entry.elo == null && typeof rawElo === 'number' && Number.isFinite(rawElo)) {
-          entry.elo = rawElo;
-        }
-        const rawAgon = stats.agonScaledSkill?.[name];
-        if (entry.agon == null && typeof rawAgon === 'number' && Number.isFinite(rawAgon)) {
-          entry.agon = rawAgon;
-        }
-        const countCandidates = [
-          getTupleCount(stats.averageScore, name),
-          getTupleCount(stats.errorRateForPlayer, name),
-          stats.playerStats?.[name]?.matches
-        ].filter((c): c is number => typeof c === 'number' && Number.isFinite(c) && c > 0);
-        if (countCandidates.length > 0) {
-          const bestCount = Math.max(...countCandidates);
-          entry.matches = Math.max(entry.matches ?? 0, bestCount);
-        }
-        const rawLastPlayed = stats.lastPlayed?.[name];
-        if (typeof rawLastPlayed === 'number' && Number.isFinite(rawLastPlayed) && rawLastPlayed > (entry.lastActiveAt ?? 0)) {
-          entry.lastActiveAt = rawLastPlayed;
-        }
-      }
-    };
-    ingestStats(tiltyardStats);
-    ingestStats(allStats);
-
-    for (const entry of playerMap.values()) {
-      const ty = tiltyardByName.get(entry.name) ?? null;
-      const dbTs = Math.max(entry.lastActiveAt ?? 0, recentPlayerTs[entry.name] ?? 0);
-      const computed = computePlayerActivityEntry(ty, dbTs > 0 ? dbTs : null, nowForPlayers);
-      entry.activityStatus = computed.status;
-      entry.lastActiveAt = computed.lastActiveAt;
-      entry.isActive = computed.status === 'active';
-    }
-
-    const players = Array.from(playerMap.values()).sort(
-      (a, b) => computePlayerBoost(b) - computePlayerBoost(a) || a.name.localeCompare(b.name)
-    );
-
-    const tournaments: CachedTournament[] = Array.isArray(tournamentsRaw)
-      ? tournamentsRaw.map((t, idx) => {
-          const id = t.id || `tournament-${idx}`;
-          const name = t.name || id;
-          const status = t.hasFinished ? 'Completed' : t.hasBegun ? 'In Progress' : 'Scheduled';
-          const playerList = Array.isArray(t.players) ? t.players : [];
-          return {
-            id,
-            name,
-            playerCount: playerList.length,
-            status,
-            searchText: `${name} ${id} ${playerList.join(' ')}`.toLowerCase()
-          };
-        })
-      : [];
-
-    // Deduplicate and merge recent matches from database, tiltyard_requested, and live hosted matches
-    const recentMap = new Map<string, CachedMatch>();
-    const addRecent = (raw: RawMatchSummary) => {
-      const mapped = mapMatchToCached(raw);
-      if (!mapped) return;
-      const existing = recentMap.get(mapped.item.id);
-      if (!existing || (mapped.startTime ?? 0) > (existing.startTime ?? 0)) {
-        recentMap.set(mapped.item.id, mapped);
-      }
-    };
-    for (const m of Array.isArray(tiltyardLiveRaw) ? tiltyardLiveRaw : []) addRecent(m);
-    for (const m of recentRaw?.queryMatches ?? []) addRecent(m);
-    for (const m of tiltyardRequestedRaw?.queryMatches ?? []) addRecent(m);
-
-    const recentMatches = Array.from(recentMap.values())
-      .sort(
-        (a, b) =>
-          computeMatchBoost(b) - computeMatchBoost(a) ||
-          (b.startTime ?? 0) - (a.startTime ?? 0)
-      )
-      .slice(0, 40);
-
-    return { rulesets, players, tournaments, recentMatches };
+    const built = buildGlobalIndex({
+      baseMeta,
+      dresdenMeta,
+      stanfordMeta,
+      tiltyardStats,
+      allStats,
+      tiltyardPlayersRaw,
+      tournamentsRaw,
+      recentRaw,
+      tiltyardRequestedRaw,
+      tiltyardLiveRaw
+    });
+    cachedIndexValue = built;
+    return built;
   })();
 
   return cachedIndexPromise;
 }
 
+export function prefetchOmniSearchIndex(): void {
+  if (cachedIndexValue !== null) return;
+  void loadGlobalIndex();
+}
+
 export function resetOmniSearchCacheForTests() {
   cachedIndexPromise = null;
+  cachedIndexValue = null;
 }
 
 export function useOmniSearch({ open, query }: { open: boolean; query: string }) {
-  const [index, setIndex] = useState<LoadedGlobalIndex | null>(null);
-  const [indexLoading, setIndexLoading] = useState(false);
+  const [index, setIndex] = useState<LoadedGlobalIndex | null>(() => peekGlobalIndex());
   const [liveMatches, setLiveMatches] = useState<CachedMatch[]>([]);
   const [matchesLoading, setMatchesLoading] = useState(false);
+
+  const indexLoading = open && index === null;
 
   useEffect(() => {
     if (!open || index) return;
     let cancelled = false;
-    setIndexLoading(true);
     void loadGlobalIndex().then((loaded) => {
       if (!cancelled) {
         setIndex(loaded);
-        setIndexLoading(false);
       }
     });
     return () => {
@@ -846,12 +932,14 @@ export function useOmniSearch({ open, query }: { open: boolean; query: string })
           .sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title))
           .slice(0, 10)
           .map((x) => x.item)
-      : [
-          ...scoredRulesets.slice(0, 3).map((x) => x.item),
-          ...scoredPlayers.slice(0, 2).map((x) => x.item),
-          ...scoredTournaments.slice(0, 1).map((x) => x.item),
-          ...scoredDocs.slice(0, 3).map((x) => x.item)
-        ];
+      : index === null
+        ? []
+        : [
+            ...scoredRulesets.slice(0, 3).map((x) => x.item),
+            ...scoredPlayers.slice(0, 2).map((x) => x.item),
+            ...scoredTournaments.slice(0, 1).map((x) => x.item),
+            ...scoredDocs.slice(0, 3).map((x) => x.item)
+          ];
 
     return {
       groups: {

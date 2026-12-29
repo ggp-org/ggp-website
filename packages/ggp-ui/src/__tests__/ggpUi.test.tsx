@@ -1079,4 +1079,86 @@ describe('Site search ranking signals', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('OmniSearchBar avoids flashing static docs on cold open and renders synchronously on warm reopen', async () => {
+    const { fireEvent, act } = await import('@testing-library/react');
+    const { OmniSearchBar, clearGgpCache, resetOmniSearchCacheForTests } = await import('../index.js');
+    clearGgpCache();
+    resetOmniSearchCacheForTests();
+
+    const resolvers: Array<() => void> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        const url = String(input);
+        return new Promise((resolve) => {
+          resolvers.push(() => {
+            if (url.includes('/base/games/metadata')) {
+              resolve({
+                ok: true,
+                json: async () => ({
+                  ticTacToe: { gameName: 'Tic-Tac-Toe', numRoles: 2, stylesheet: 'ticTacToe.xsl', user_interface: 'ticTacToe.js' }
+                })
+              });
+            } else if (url.includes('/data/players/')) {
+              resolve({
+                ok: true,
+                json: async () => ({
+                  Webplayer0: { name: 'Webplayer0', isEnabled: true, activityState: 'active' }
+                })
+              });
+            } else if (url.includes('/data/tournaments/')) {
+              resolve({ ok: true, json: async () => [] });
+            } else if (url.includes('/statistics/')) {
+              resolve({ ok: true, json: async () => ({ eloRank: { Webplayer0: 1500 }, agonScaledSkill: { Webplayer0: 0.5 } }) });
+            } else if (url.includes('/query/')) {
+              resolve({ ok: true, json: async () => ({ queryMatches: [] }) });
+            } else {
+              resolve({ ok: true, json: async () => ({}) });
+            }
+          });
+        });
+      })
+    );
+
+    try {
+      const first = render(<OmniSearchBar variant="header" />);
+      const input = first.getByRole('combobox', { name: /Search GGP\.org/i });
+
+      // Cold open: show skeleton, do NOT flash static docs suggestions
+      fireEvent.focus(input);
+      expect(first.getByRole('status', { name: 'Loading search suggestions' })).toBeInTheDocument();
+      expect(first.queryByText("Beginner's Guide")).not.toBeInTheDocument();
+      expect(first.queryByText('Browser Kiosk')).not.toBeInTheDocument();
+      expect(first.queryByText('Game Repository')).not.toBeInTheDocument();
+
+      // Resolve all deferred index fetches -> single transition to complete suggestions
+      await act(async () => {
+        while (resolvers.length > 0) {
+          resolvers.shift()?.();
+        }
+      });
+
+      expect(await first.findByText('Tic-Tac-Toe')).toBeInTheDocument();
+      expect(first.getByText('Webplayer0')).toBeInTheDocument();
+      expect(first.getByText("Beginner's Guide")).toBeInTheDocument();
+      expect(first.queryByRole('status', { name: 'Loading search suggestions' })).not.toBeInTheDocument();
+
+      first.unmount();
+
+      // Warm reopen / remount: full suggestions appear synchronously on frame 0 with no skeleton
+      const second = render(<OmniSearchBar variant="header" />);
+      const secondInput = second.getByRole('combobox', { name: /Search GGP\.org/i });
+      fireEvent.focus(secondInput);
+      expect(second.queryByRole('status', { name: 'Loading search suggestions' })).not.toBeInTheDocument();
+      expect(second.getByText('Tic-Tac-Toe')).toBeInTheDocument();
+      expect(second.getByText('Webplayer0')).toBeInTheDocument();
+      expect(second.getByText("Beginner's Guide")).toBeInTheDocument();
+      second.unmount();
+    } finally {
+      clearGgpCache();
+      resetOmniSearchCacheForTests();
+      vi.unstubAllGlobals();
+    }
+  });
 });

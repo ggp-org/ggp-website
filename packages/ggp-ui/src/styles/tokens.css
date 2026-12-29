@@ -1065,6 +1065,53 @@ a:hover {
   color: var(--ggp-text-muted);
 }
 
+.ggp-omni-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.ggp-omni-skeleton-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--ggp-radius-sm, 6px);
+}
+
+.ggp-omni-skeleton-line {
+  display: block;
+  border-radius: 4px;
+  background: var(--ggp-surface-subtle);
+  animation: ggp-omni-pulse 1.3s ease-in-out infinite;
+}
+
+.ggp-omni-skeleton-line--title {
+  inline-size: 46%;
+  block-size: 0.85rem;
+}
+
+.ggp-omni-skeleton-line--sub {
+  inline-size: 72%;
+  block-size: 0.68rem;
+  opacity: 0.72;
+}
+
+@keyframes ggp-omni-pulse {
+  0%, 100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ggp-omni-skeleton-line {
+    animation: none;
+  }
+}
+
 .ggp-omni-section {
   display: flex;
   flex-direction: column;

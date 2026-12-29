@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  prefetchOmniSearchIndex,
   useOmniSearch,
   type OmniSearchItem,
   type SearchCategory
@@ -243,8 +244,24 @@ export function OmniSearchBar({
         aria-label="Search results"
         className={`ggp-omni-results${isSheet ? ' ggp-omni-results--sheet' : ''}`}
       >
-        {indexLoading && (
-          <p className="ggp-omni-status" aria-live="polite">Loading index…</p>
+        {indexLoading && flatItems.length === 0 ? (
+          <div
+            className="ggp-omni-skeleton"
+            role="status"
+            aria-live="polite"
+            aria-label="Loading search suggestions"
+          >
+            {Array.from({ length: 5 }, (_, idx) => (
+              <div key={idx} className="ggp-omni-skeleton-row" aria-hidden="true">
+                <span className="ggp-omni-skeleton-line ggp-omni-skeleton-line--title" />
+                <span className="ggp-omni-skeleton-line ggp-omni-skeleton-line--sub" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          indexLoading && (
+            <p className="ggp-omni-status" aria-live="polite">Loading index…</p>
+          )
         )}
 
         {flatItems.length === 0 && !indexLoading && !matchesLoading ? (
@@ -435,6 +452,7 @@ export function OmniSearchBar({
           className="ggp-omni-mobile-trigger"
           aria-label="Search GGP.org"
           aria-expanded={compact && mobileSheetOpen}
+          onPointerEnter={() => prefetchOmniSearchIndex()}
           onClick={() => {
             setActiveIndex(0);
             setMobileSheetOpen(true);
@@ -444,7 +462,7 @@ export function OmniSearchBar({
         </button>
       )}
 
-      <div className="ggp-omni-field">
+      <div className="ggp-omni-field" onPointerEnter={() => prefetchOmniSearchIndex()}>
         <span className="ggp-omni-icon" aria-hidden="true">
           <SearchIcon size={15} />
         </span>
