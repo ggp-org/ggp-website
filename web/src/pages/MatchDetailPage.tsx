@@ -69,6 +69,7 @@ export function MatchDetailPage() {
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [xsl, setXsl] = useState<string | null>(null);
+  const [metaRoleNames, setMetaRoleNames] = useState<string[]>([]);
   const [xslRepoBase, setXslRepoBase] = useState<string>(`${API_CONFIG.repositoryUrl}/base`);
   const [boardHtml, setBoardHtml] = useState<string | null>(null);
   const [logPlayers, setLogPlayers] = useState<string[]>([]);
@@ -115,6 +116,7 @@ export function MatchDetailPage() {
     setMatch(null);
     setLoading(true);
     setXsl(null);
+    setMetaRoleNames([]);
     setBoardHtml(null);
     setResolvedKey(matchId);
 
@@ -169,12 +171,18 @@ export function MatchDetailPage() {
           const repoBase = `${API_CONFIG.repositoryUrl}/${repoPath.repo}`;
           setXslRepoBase(repoBase);
           const metaUrl = `${repoBase}/games/${repoPath.gameKey}/${repoPath.version}/`;
-          cachedFetchJson<{ stylesheet?: string }>(metaUrl, {
+          cachedFetchJson<{ stylesheet?: string; roleNames?: string[] }>(metaUrl, {
             freshTtlMs: 300_000,
             staleTtlMs: 1_800_000
           })
             .then((meta) => {
-              if (!meta?.stylesheet || cancelled) return;
+              if (cancelled) return;
+              if (Array.isArray(meta?.roleNames) && meta.roleNames.length > 0) {
+                setMetaRoleNames(
+                  meta.roleNames.filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+                );
+              }
+              if (!meta?.stylesheet) return;
               return cachedFetchText(`${metaUrl}${meta.stylesheet}`, {
                 freshTtlMs: 600_000,
                 staleTtlMs: 1_800_000
@@ -305,6 +313,7 @@ export function MatchDetailPage() {
     stepIndex: idx + 1,
     moves
   }));
+  const resolvedRoles = match?.gameRoleNames?.length ? match.gameRoleNames : metaRoleNames;
 
   const goFirst = useCallback(() => {
     setPlaying(false);
@@ -525,7 +534,7 @@ export function MatchDetailPage() {
           <div className="ggp-row" style={{ gap: '0.5rem 0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
             {(match.playerNamesFromHost ?? []).map((rawName, idx) => {
               const name = (rawName ?? '').replace(/\uFFFD+/g, '').trim() || `Player ${idx + 1}`;
-              const role = match.gameRoleNames?.[idx];
+              const role = resolvedRoles[idx]?.trim();
               const score = match.goalValues?.[idx];
               const canLink = Boolean(rawName && rawName.trim() && name.toLowerCase() !== 'human');
               const entry = isRealPlayerName(name) ? playerActivity.getEntry(name) : null;
@@ -544,8 +553,14 @@ export function MatchDetailPage() {
                   ) : (
                     <strong>{name}</strong>
                   )}
-                  {role ? ` (${role})` : ''}
-                  {typeof score === 'number' ? `: ${score}` : ''}
+                  {role && role.toLowerCase() !== name.toLowerCase() ? (
+                    <span className="ggp-match-role" title={`Role: ${role}`}>
+                      {role}
+                    </span>
+                  ) : null}
+                  {typeof score === 'number' ? (
+                    <span className="ggp-match-pill-score">· {score}</span>
+                  ) : null}
                 </span>
               );
             })}
@@ -641,14 +656,19 @@ export function MatchDetailPage() {
       {moveRows.length > 0 ? (() => {
         const colCount = Math.max(
           match?.playerNamesFromHost?.length ?? 0,
-          match?.gameRoleNames?.length ?? 0,
+          resolvedRoles.length,
           moveRows[0]?.moves?.length ?? 0
         );
-        const playerColumns = Array.from({ length: colCount }, (_, i) =>
-          (match?.playerNamesFromHost?.[i] ?? '').replace(/\uFFFD+/g, '').trim() ||
-          match?.gameRoleNames?.[i] ||
-          `Role ${i + 1}`
-        );
+        const playerColumns = Array.from({ length: colCount }, (_, i) => {
+          const playerName = (match?.playerNamesFromHost?.[i] ?? '').replace(/\uFFFD+/g, '').trim();
+          const roleName = resolvedRoles[i]?.trim();
+          const label = playerName || roleName || `Role ${i + 1}`;
+          const role =
+            playerName && roleName && roleName.toLowerCase() !== playerName.toLowerCase()
+              ? roleName
+              : null;
+          return { label, role };
+        });
         return (
           <section className="ggp-match-moves-section" aria-label="Move history">
             <div className="ggp-moves-head">
@@ -669,7 +689,10 @@ export function MatchDetailPage() {
                       <th scope="col">#</th>
                       {playerColumns.map((col, i) => (
                         <th key={i} scope="col">
-                          {col}
+                          <span className="ggp-move-col-head">
+                            <span>{col.label}</span>
+                            {col.role ? <span className="ggp-move-col-role">{col.role}</span> : null}
+                          </span>
                         </th>
                       ))}
                     </tr>

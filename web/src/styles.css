@@ -872,6 +872,43 @@
   font-variant-numeric: tabular-nums;
 }
 
+.ggp-match-player-pill {
+  background: var(--ggp-surface-subtle);
+  border-color: var(--ggp-border);
+  color: var(--ggp-text);
+  gap: 0.35rem;
+}
+
+.ggp-match-role {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--ggp-text-muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--ggp-border-subtle);
+  border-radius: 999px;
+  padding: 0.02rem 0.38rem;
+  line-height: 1.3;
+}
+
+.ggp-match-pill-score {
+  font-variant-numeric: tabular-nums;
+  color: var(--ggp-text-muted);
+  font-weight: 600;
+}
+
+.ggp-move-col-head {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.32rem;
+}
+
+.ggp-move-col-role {
+  font-size: 0.68rem;
+  font-weight: 400;
+  color: var(--ggp-text-muted);
+  opacity: 0.78;
+}
+
 .ggp-match-moves-table .ggp-table-wrapper {
   max-block-size: none;
   overflow-y: visible;

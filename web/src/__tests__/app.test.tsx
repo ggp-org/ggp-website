@@ -704,4 +704,54 @@ describe('ggp-website SPA', () => {
     await waitFor(() => expect(detailView.container.querySelector('.ggp-badge-neutral')?.textContent).toBe('Abandoned'));
     expect(screen.queryByText('Auto-updating')).not.toBeInTheDocument();
   });
+
+  it('shows subtle role labels from game metadata in MatchDetailPage player pills and move history headers', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('matches.ggp.org/matches/roles123/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            matchId: 'tiltyard.knightThrough.roles123',
+            gameMetaURL: 'https://games.ggp.org/base/games/knightThrough/v0/',
+            playerNamesFromHost: ['Webplayer-0', 'Webplayer-2'],
+            goalValues: [100, 0],
+            isCompleted: true,
+            isAborted: false,
+            states: ['( ( control white ) )', '( ( control black ) )'],
+            moves: [['( move 1 1 2 3 )', 'noop']]
+          })
+        };
+      }
+      if (url.includes('games.ggp.org/base/games/knightThrough/v0/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ roleNames: ['white', 'black'] })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    const { container } = render(
+      <MemoryRouter initialEntries={['/view/tiltyard/matches/roles123/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      const pillRoles = Array.from(container.querySelectorAll('.ggp-match-role')).map((el) => el.textContent);
+      expect(pillRoles).toEqual(['white', 'black']);
+    });
+
+    const pills = Array.from(container.querySelectorAll('.ggp-match-player-pill'));
+    expect(pills[0]?.textContent).toContain('Webplayer-0');
+    expect(pills[0]?.textContent).toContain('white');
+    expect(pills[1]?.textContent).toContain('Webplayer-2');
+    expect(pills[1]?.textContent).toContain('black');
+
+    const headerRoles = Array.from(container.querySelectorAll('.ggp-move-col-role')).map((el) => el.textContent);
+    expect(headerRoles).toEqual(['white', 'black']);
+  });
 });
