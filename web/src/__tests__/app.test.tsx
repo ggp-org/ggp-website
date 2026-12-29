@@ -250,6 +250,15 @@ describe('ggp-website SPA', () => {
 
     fireEvent.keyDown(window, { key: '?' });
     expect(dialog.open).toBe(false);
+
+    // Compact move history row click jumps to step, marks active row, and mutes noop cells
+    const step1Btn = screen.getByRole('button', { name: 'Jump to step 1' });
+    fireEvent.click(step1Btn);
+    expect(screen.getByText('Step 1 / 3')).toBeInTheDocument();
+    expect(step1Btn).toHaveAttribute('aria-current', 'step');
+    expect(step1Btn.closest('tr')).toHaveClass('is-current');
+    const noopCells = container.querySelectorAll('.ggp-match-moves-table .ggp-move-noop');
+    expect(noopCells.length).toBeGreaterThanOrEqual(3);
   });
 
   it('renders PlayersPage detail with tuple-shaped statistics without crashing', async () => {

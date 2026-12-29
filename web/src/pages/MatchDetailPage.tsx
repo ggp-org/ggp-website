@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   AlertBanner,
-  DataTable,
   SandboxedBoardFrame,
   SandboxedLogFrame,
   StatusBadge,
@@ -574,44 +573,90 @@ export function MatchDetailPage() {
         </section>
       ) : null}
 
-      {moveRows.length > 0 ? (
-        <div className="ggp-match-moves-table">
-          <DataTable<MoveRow>
-            caption="Move history (select a step to view that board state)"
-            rows={moveRows}
-            rowKey={(row) => String(row.stepIndex)}
-            columns={[
-              {
-                key: 'moveNum',
-                header: '#',
-                isRowHeader: true,
-                render: (row) => (
-                  <button
-                    type="button"
-                    className="ggp-btn ggp-move-step-btn"
-                    style={{
-                      fontWeight: step === row.stepIndex ? 700 : 400
-                    }}
-                    aria-current={step === row.stepIndex ? 'step' : undefined}
-                    onClick={() => {
-                      setPlaying(false);
-                      setStep(Math.min(maxStep, row.stepIndex));
-                    }}
-                  >
-                    {row.stepIndex}
-                    {step === row.stepIndex ? ' ●' : ''}
-                  </button>
-                )
-              },
-              ...(match?.playerNamesFromHost ?? []).map((player, i) => ({
-                key: `p${i}`,
-                header: (player ?? '').replace(/\uFFFD+/g, '').trim() || `Role ${i + 1}`,
-                render: (row: MoveRow) => <span className="ggp-mono">{row.moves[i] ?? '—'}</span>
-              }))
-            ]}
-          />
-        </div>
-      ) : match ? (
+      {moveRows.length > 0 ? (() => {
+        const colCount = Math.max(
+          match?.playerNamesFromHost?.length ?? 0,
+          match?.gameRoleNames?.length ?? 0,
+          moveRows[0]?.moves?.length ?? 0
+        );
+        const playerColumns = Array.from({ length: colCount }, (_, i) =>
+          (match?.playerNamesFromHost?.[i] ?? '').replace(/\uFFFD+/g, '').trim() ||
+          match?.gameRoleNames?.[i] ||
+          `Role ${i + 1}`
+        );
+        return (
+          <section className="ggp-match-moves-section" aria-label="Move history">
+            <div className="ggp-moves-head">
+              <h2>Move History</h2>
+              <span className="ggp-moves-meta">
+                {moveRows.length} {moveRows.length === 1 ? 'move' : 'moves'}
+                <span className="ggp-moves-hint"> · Click any row to jump</span>
+              </span>
+            </div>
+            <div className="ggp-match-moves-table">
+              <div className="ggp-table-wrapper">
+                <table className="ggp-table">
+                  <caption className="ggp-sr-only">
+                    Move history (select a step to view that board state)
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">#</th>
+                      {playerColumns.map((col, i) => (
+                        <th key={i} scope="col">
+                          {col}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {moveRows.map((row) => {
+                      const isCurrent = step === row.stepIndex;
+                      const jumpToRow = () => {
+                        setPlaying(false);
+                        setStep(Math.min(maxStep, row.stepIndex));
+                      };
+                      return (
+                        <tr
+                          key={row.stepIndex}
+                          className={isCurrent ? 'is-current' : undefined}
+                          onClick={jumpToRow}
+                        >
+                          <th scope="row">
+                            <button
+                              type="button"
+                              className="ggp-move-step-btn"
+                              aria-current={isCurrent ? 'step' : undefined}
+                              aria-label={`Jump to step ${row.stepIndex}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                jumpToRow();
+                              }}
+                            >
+                              {row.stepIndex}
+                            </button>
+                          </th>
+                          {playerColumns.map((_, i) => {
+                            const moveText = row.moves[i] ?? '—';
+                            const isNoop = moveText.trim().toLowerCase() === 'noop';
+                            return (
+                              <td key={i}>
+                                <span className={isNoop ? 'ggp-mono ggp-move-noop' : 'ggp-mono'}>
+                                  {moveText}
+                                </span>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        );
+      })() : match ? (
         <section className="ggp-card">
           <p style={{ margin: 0, color: 'var(--ggp-text-muted)' }}>
             No moves have been recorded for this match yet (only the initial step 0 state was published).
