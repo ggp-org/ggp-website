@@ -5,6 +5,10 @@ on:
     branches: [master]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -13,27 +17,33 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: ggp-website
+          fetch-depth: 1
 
       - name: Checkout ggp-repository
         uses: actions/checkout@v4
         with:
           repository: ggp-org/ggp-repository
           path: ggp-repository
+          fetch-depth: 1
 
       - name: Set up Node 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            ggp-website/packages/ggp-ui/package-lock.json
+            ggp-website/web/package-lock.json
 
       - name: Build and test @ggp/ui
         run: |
-          npm --prefix ggp-website/packages/ggp-ui ci
+          npm --prefix ggp-website/packages/ggp-ui ci --prefer-offline --no-audit --no-fund
           npm --prefix ggp-website/packages/ggp-ui run build
           npm --prefix ggp-website/packages/ggp-ui test
 
       - name: Test and build ggp-website/web
         run: |
-          npm --prefix ggp-website/web ci
+          npm --prefix ggp-website/web ci --prefer-offline --no-audit --no-fund
           npm --prefix ggp-website/web test
           npm --prefix ggp-website/web run build
 
