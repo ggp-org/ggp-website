@@ -1,0 +1,84 @@
+export {
+  AppShell,
+  DOCS_NAV_ITEMS,
+  UNIFIED_NAV,
+  useRegisterHeroSearch,
+  type AppShellProps,
+  type GgpSection,
+  type NavItem,
+  type NavSubItem
+} from './components/AppShell.js';
+export { OmniSearchBar, type OmniSearchBarProps } from './components/OmniSearchBar.js';
+export {
+  useOmniSearch,
+  extractMatchKeyFromUrl,
+  normalizeGameKey,
+  computeRulesetBoost,
+  computePlayerBoost,
+  computeMatchBoost,
+  computeTournamentBoost,
+  resetOmniSearchCacheForTests,
+  type OmniSearchGroups,
+  type OmniSearchItem,
+  type SearchCategory
+} from './search/useOmniSearch.js';
+export { SITE_PAGES, type SitePageEntry } from './search/siteIndex.js';
+export {
+  DataTable,
+  type DataTableColumn,
+  type DataTableProps,
+  type DataTableSortDirection,
+  type DataTableSortState
+} from './components/DataTable.js';
+export {
+  GgpAuthProvider,
+  useGgpAuth,
+  type GgpAuthContextValue,
+  type GgpAuthProviderProps,
+  type GgpAuthUser
+} from './auth/GgpAuthContext.js';
+export { HeaderAuthMenu, type HeaderAuthMenuProps } from './components/HeaderAuthMenu.js';
+export { MetricCard, type MetricCardProps } from './components/MetricCard.js';
+export { InfoTooltip, type InfoTooltipProps } from './components/InfoTooltip.js';
+export { StatusBadge, type StatusBadgeProps, type StatusTone } from './components/StatusBadge.js';
+export { AlertBanner, type AlertBannerProps } from './components/AlertBanner.js';
+export {
+  extractInitStateFromRulesheet,
+  gdlStateToXml,
+  parseGdlMove,
+  formatGdlMove,
+  preprocessStylesheet,
+  renderGameState,
+  sanitizeBoardHtml,
+  type GdlSexp,
+  type RenderGameStateOptions
+} from './xslt/renderGameState.js';
+export {
+  buildCanonicalGameUrls,
+  aggregateRoleStats,
+  aggregatePlayerLeaderboard,
+  scoreFeaturedMatchCandidate,
+  selectFeaturedMatches,
+  pickInterestingStep,
+  fetchGameStatistics,
+  fetchRecentGameMatches,
+  type GameStatisticsJson,
+  type RoleStatRow,
+  type GamePlayerStatRow,
+  type CondensedGameMatch,
+  type OverallRatingsMap
+} from './stats/gameStats.js';
+export {
+  SandboxedBoardFrame,
+  isFromExpectedSandbox,
+  type SandboxInboundMessage,
+  type SandboxedBoardFrameProps
+} from './sandbox/SandboxedBoardFrame.js';
+export { SandboxedLogFrame, type SandboxedLogFrameProps } from './sandbox/SandboxedLogFrame.js';
+export {
+  cachedFetchJson,
+  cachedFetchText,
+  peekCachedJson,
+  clearGgpCache,
+  type CachedFetchOptions
+} from './cache/cachedFetch.js';

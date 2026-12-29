@@ -1,0 +1,30 @@
+<blockquote class="ggp-doc-epigraph">"This box of matches contains a secret life much more intense than that of certain human beings." (Joan Miro)</blockquote>
+
+    <p>GGP.org match services are a collection of HTTP-based APIs that developers can use to publish,
+       discover, and download match data for their applications. All of the match data that goes through
+       these services is structured the same way, using a <a href="/formats/matches.html">standard format</a>.</p>
+
+    <p>Publishing is done by sending a POST request to matches.ggp.org with an AUTH field and a DATA field.
+    The AUTH field is used as a token that authorizes the bearer to publish updates to this match. The DATA
+    field should contain JSON match data, in the format described above. The response from the service
+    will contain the key under which the newly-published match is available.</p>
+    
+    <p>Every match is given a key <i>K</i>, and can be found at matches.ggp.org/<i>K</i>/. For any given match,
+    live updates can be received by subscribing to matches.ggp.org/<i>K</i>/feed.atom,
+    which is a <a href="https://www.w3.org/TR/websub/">WebSub</a>-enabled Atom feed.</p>
+    
+    <p>There are also two global feeds: one which contains all match updates, and one which only contains
+    match completions. Systems can subscribe to these feeds to get live updates about all ongoing or completed
+    matches as they happen. These can be found here:</p>
+    <ul>      
+      <li><a href="https://matches.ggp.org/matches/feeds/updatedFeed.atom">Match Updates Feed</a></li>
+      <li><a href="https://matches.ggp.org/matches/feeds/completedFeed.atom">Match Completions Feed</a></li>
+    </ul>
+
+    <p>For live JSON queries and Server-Sent Events (SSE), use the database API at <code>https://database.ggp.org/</code>:</p>
+    <ul>
+      <li><code>GET /query/filter,recent,all</code> — recent condensed matches across all hosts</li>
+      <li><code>GET /events/match/{key}</code> — live SSE updates for an ongoing match</li>
+    </ul>
+    
+    <p>Not enough? Download historical match archives in bulk <a href="/researchers/">here</a>.</p>

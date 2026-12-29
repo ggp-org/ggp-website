@@ -1,0 +1,330 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { clearGgpCache } from '@ggp/ui';
+import { App } from '../App.js';
+import { resolveHostHash } from '../config.js';
+
+describe('ggp-website SPA', () => {
+  afterEach(() => {
+    clearGgpCache();
+    vi.restoreAllMocks();
+  });
+
+  it('resolves known host slugs to SHA-1 hashes', () => {
+    expect(resolveHostHash('tiltyard')).toBe('90bd08a7df7b8113a45f1e537c1853c3974006b2');
+    expect(resolveHostHash('dresden')).toBe('f69721b2f73839e513eed991e96824f1af218ac1');
+    expect(resolveHostHash('all')).toBe('all');
+  });
+
+  it('renders HomePage splash cover with Game Rulesets, unified header, search bar, and zero infra jargon', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ matches: 520000, matchesFinished: 490000, observedGames: ['a', 'b'], observedPlayers: ['p1'] })
+    }));
+
+    const { container } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('General Game Playing')).toBeInTheDocument();
+    expect(screen.getByText('Game Rulesets')).toBeInTheDocument();
+    expect(screen.getAllByRole('combobox', { name: /Search GGP\.org/i })).toHaveLength(1);
+    expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
+    expect(container.querySelector('img[src="/favicon.png"]')).not.toBeNull();
+    expect(screen.getByRole('link', { name: 'Play a Match' })).toHaveAttribute('href', 'https://tiltyard.ggp.org/#play');
+    expect(screen.getByRole('link', { name: 'Browse Game Rulesets' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Browser Kiosk/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Host Activity Reports/i })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('main')).getByRole('link', { name: "Beginner's Guide" })).toHaveAttribute('href', '/docs/BeginnersGuide.html');
+    await waitFor(() => expect(screen.getByText('520,000')).toBeInTheDocument());
+
+    const html = container.innerHTML;
+    expect(html).not.toMatch(/ga\.js|plusone\.js|placekitten\.com|google\.com\/jsapi/i);
+    expect(container.textContent).not.toMatch(/⌘K|Ctrl-K|Google Cloud|App Engine|Cloud Run|Cloud Datastore|Firebase|Apollo|Bellerophon|Games Observed/i);
+  });
+
+  it('renders MatchesPage linking to matchURL hash key instead of human matchId', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        queryCursor: 'abc',
+        queryMatches: [
+          {
+            matchURL: 'https://matches.ggp.org/matches/deadbeef1234/',
+            matchId: 'tiltyard.ticTacToe.123',
+            gameMetaURL: 'http://games.ggp.org/base/games/ticTacToe/v0/',
+            playerNamesFromHost: ['Sancho', 'Random'],
+            goalValues: [100, 0],
+            isCompleted: true,
+            startTime: 1700000000000
+          }
+        ]
+      })
+    }));
+
+    render(
+      <MemoryRouter initialEntries={['/view/tiltyard/matches/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByText('Tic Tac Toe')).toBeInTheDocument());
+    expect(screen.getByRole('link', { name: 'Tic Tac Toe' })).toHaveAttribute(
+      'href',
+      '/view/tiltyard/matches/deadbeef1234/'
+    );
+    expect(
+      screen.getAllByText((_, el) => el?.classList.contains('ggp-match-players-cell') === true && el.textContent === 'Sancho vs Random').length
+    ).toBeGreaterThan(0);
+    expect(screen.getByText('Completed')).toBeInTheDocument();
+  });
+
+  it('renders ReportsPage with clean copy and host summary', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        host: 'tiltyard',
+        hashedMatchHostPK: '90bd08a7df7b8113a45f1e537c1853c3974006b2',
+        generatedAt: 1700000000000,
+        windowDays: 7,
+        totalMatches: 42,
+        abortedMatches: 1,
+        abandonedMatches: 0,
+        scrambledMatches: 5,
+        latestStartTime: 1700000000000,
+        uniqueGames: 12,
+        uniquePlayers: 6,
+        playerHours: 3.5
+      })
+    }));
+
+    const { container } = render(
+      <MemoryRouter initialEntries={['/view/tiltyard/reports/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByText('42')).toBeInTheDocument());
+    expect(screen.getByText(/90bd08a7df7b8113a45f1e537c1853c3974006b2/)).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/App Engine|retired.*email/i);
+  });
+
+  it('renders Docs hub, Developers, GDL diagrams, and Researchers pages with unified sidebar and live stats', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ matches: 444343, observedGames: ['a', 'b', 'c'], observedPlayers: ['p1', 'p2'] })
+    }));
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/docs/']}>
+        <App />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Documentation Hub' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Documentation sections' })).toBeInTheDocument();
+    unmount();
+
+    const dev = render(
+      <MemoryRouter initialEntries={['/developers/']}>
+        <App />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'GGP.org for Developers' })).toBeInTheDocument();
+    dev.unmount();
+
+    const gdl = render(
+      <MemoryRouter initialEntries={['/developers/gdl.html']}>
+        <App />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'The GDL Class Hierarchy' })).toBeInTheDocument();
+    expect(gdl.container.querySelector('img[src="/developers/GdlClasses1.png"]')).not.toBeNull();
+    expect(gdl.container.querySelector('img[src="/developers/GdlClasses2.png"]')).not.toBeNull();
+    gdl.unmount();
+
+    const res = render(
+      <MemoryRouter initialEntries={['/researchers/']}>
+        <App />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'GGP.org for Researchers' })).toBeInTheDocument();
+    await waitFor(() => expect(res.container.querySelector('#match_count')?.textContent).toBe('444,343'));
+    expect(res.container.textContent).not.toMatch(/bellerophon|apollo|google cloud|app engine/i);
+  });
+
+  it('supports keyboard navigation (Left/Right/Home/F/End/L/P/Space) and ? shortcuts dialog on MatchDetailPage', async () => {
+    const { fireEvent } = await import('@testing-library/react');
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/matches/abc123/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            matchId: 'tiltyard.ticTacToe.999',
+            gameMetaURL: 'https://games.ggp.org/base/games/ticTacToe/v0/',
+            playerNamesFromHost: ['Human', 'Random'],
+            isCompleted: true,
+            isAborted: false,
+            states: [
+              '( ( control xplayer ) )',
+              '( ( cell 1 1 x ) ( control oplayer ) )',
+              '( ( cell 1 1 x ) ( cell 2 2 o ) ( control xplayer ) )',
+              '( ( cell 1 1 x ) ( cell 2 2 o ) ( cell 1 2 x ) )'
+            ],
+            moves: [
+              ['( mark 1 1 )', 'noop'],
+              ['noop', '( mark 2 2 )'],
+              ['( mark 1 2 )', 'noop']
+            ]
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    const { container } = render(
+      <MemoryRouter initialEntries={['/view/tiltyard/matches/abc123/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByText('Step 3 / 3')).toBeInTheDocument());
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(screen.getByText('Step 2 / 3')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByText('Step 3 / 3')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Home' });
+    expect(screen.getByText('Step 0 / 3')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'End' });
+    expect(screen.getByText('Step 3 / 3')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'f' });
+    expect(screen.getByText('Step 0 / 3')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'l' });
+    expect(screen.getByText('Step 3 / 3')).toBeInTheDocument();
+
+    // Pressing 'p' at the final step restarts playback from step 0
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(screen.getByText('Step 0 / 3')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+
+    // Space toggles playback cleanly outside buttons/inputs
+    fireEvent.keyDown(window, { key: ' ' });
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: ' ' });
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+
+    // ArrowLeft inside search input must NOT change match step
+    fireEvent.keyDown(window, { key: 'End' });
+    expect(screen.getByText('Step 3 / 3')).toBeInTheDocument();
+    const searchInput = screen.getByRole('combobox', { name: /Search GGP\.org/i });
+    fireEvent.keyDown(searchInput, { key: 'ArrowLeft' });
+    expect(screen.getByText('Step 3 / 3')).toBeInTheDocument();
+
+    // '?' opens and closes the native <dialog> shortcuts popup
+    const dialog = container.querySelector('dialog.ggp-shortcuts-dialog') as HTMLDialogElement;
+    expect(dialog).not.toBeNull();
+    expect(dialog.open).toBe(false);
+
+    fireEvent.keyDown(window, { key: '?' });
+    expect(dialog.open).toBe(true);
+    expect(within(dialog).getByRole('heading', { level: 2, name: 'Keyboard Shortcuts' })).toBeInTheDocument();
+    expect(within(dialog).getByText('Previous step')).toBeInTheDocument();
+    expect(within(dialog).getByText('Next step')).toBeInTheDocument();
+    expect(within(dialog).getByText('First step')).toBeInTheDocument();
+    expect(within(dialog).getByText('Last step')).toBeInTheDocument();
+    expect(within(dialog).getByText('Play / Pause replay')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: '?' });
+    expect(dialog.open).toBe(false);
+  });
+
+  it('renders PlayersPage detail with tuple-shaped statistics without crashing', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/players/Sancho_DEV_SD')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            averageScore: [73.702, 8123],
+            decayedAverageScore: [74.41, 8123],
+            errorRateForPlayer: [0.0317, 8988],
+            eloRank: 237.39,
+            agonScaledSkill: 0.818,
+            lastPlayed: 1443542072033,
+            averageScoreOn: {
+              'http://games.ggp.org/base/games/ticTacToe/v0/': [85.2, 420]
+            },
+            averageScoreVersus: {
+              Random: [96.5, 110]
+            }
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    render(
+      <MemoryRouter initialEntries={['/view/tiltyard/players/Sancho_DEV_SD/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByText('73.7')).toBeInTheDocument());
+    expect(screen.getByText('8,123')).toBeInTheDocument();
+    expect(screen.getByText('237')).toBeInTheDocument();
+    expect(screen.getByText('0.818')).toBeInTheDocument();
+    expect(screen.getByText('3.2%')).toBeInTheDocument();
+    expect(screen.getByText(/Performance by Game/)).toBeInTheDocument();
+    expect(screen.getByText('Tic Tac Toe')).toBeInTheDocument();
+    expect(screen.getByText(/Head-to-Head vs Opponents/)).toBeInTheDocument();
+    expect(screen.getByText('Random')).toBeInTheDocument();
+  });
+
+  it('renders NotFoundPage on unknown routes instead of HomePage', () => {
+    render(
+      <MemoryRouter initialEntries={['/does-not-exist']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Page Not Found' })).toBeInTheDocument();
+    expect(screen.queryByText('General Game Playing')).not.toBeInTheDocument();
+  });
+
+  it('highlights Games nav link on observed game detail routes', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        theURL: 'http://games.ggp.org/base/games/ticTacToe/v0/',
+        matches: 100
+      })
+    }));
+
+    render(
+      <MemoryRouter initialEntries={['/view/tiltyard/games/base/ticTacToe/v0/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    const primaryNav = await screen.findByRole('navigation', { name: 'Primary' });
+    expect(within(primaryNav).getByRole('link', { name: 'Games' })).toHaveAttribute('aria-current', 'page');
+    expect(within(primaryNav).getByRole('link', { name: 'Matches' })).not.toHaveAttribute('aria-current');
+    const subnav = await screen.findByRole('navigation', { name: 'Viewer sections' });
+    expect(within(subnav).getByRole('link', { name: 'Games' })).toHaveClass('active');
+  });
+});

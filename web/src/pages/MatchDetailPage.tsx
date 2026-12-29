@@ -1,0 +1,686 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  AlertBanner,
+  DataTable,
+  SandboxedBoardFrame,
+  SandboxedLogFrame,
+  StatusBadge,
+  cachedFetchJson,
+  cachedFetchText,
+  extractMatchKeyFromUrl,
+  gdlStateToXml,
+  renderGameState
+} from '@ggp/ui';
+import { API_CONFIG, formatGameKey, parseGameRepoPath, resolveHostLabel } from '../config.js';
+import { ViewerSubnav } from './MatchesPage.js';
+
+interface FullMatchJson {
+  matchId?: string;
+  gameMetaURL?: string;
+  playerNamesFromHost?: string[];
+  gameRoleNames?: string[];
+  goalValues?: number[];
+  isCompleted?: boolean;
+  isAborted?: boolean;
+  startTime?: number;
+  states?: string[];
+  moves?: string[][];
+  matchHostPK?: string;
+  matchHostSignature?: string;
+}
+
+interface SearchMatchesResponse {
+  matches?: Array<{ matchId?: string; matchURL?: string }>;
+}
+
+interface MoveRow {
+  stepIndex: number;
+  moves: string[];
+}
+
+const MATCH_SHORTCUTS: Array<{ keys: string[]; description: string }> = [
+  { keys: ['←'], description: 'Previous step' },
+  { keys: ['→'], description: 'Next step' },
+  { keys: ['Home', 'F', '0'], description: 'First step' },
+  { keys: ['End', 'L'], description: 'Last step' },
+  { keys: ['Space', 'P'], description: 'Play / Pause replay' },
+  { keys: ['?'], description: 'Toggle keyboard shortcuts' },
+  { keys: ['/'], description: 'Search GGP.org' },
+  { keys: ['Esc'], description: 'Close popup' }
+];
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+export function MatchDetailPage() {
+  const { host = 'tiltyard', matchId = '' } = useParams();
+  const [resolvedKey, setResolvedKey] = useState<string>(matchId);
+  const [match, setMatch] = useState<FullMatchJson | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [xsl, setXsl] = useState<string | null>(null);
+  const [xslRepoBase, setXslRepoBase] = useState<string>(`${API_CONFIG.repositoryUrl}/base`);
+  const [boardHtml, setBoardHtml] = useState<string | null>(null);
+  const [logPlayers, setLogPlayers] = useState<string[]>([]);
+  const [selectedLogPlayer, setSelectedLogPlayer] = useState<string>('');
+  const [logData, setLogData] = useState<unknown>(null);
+  const [error, setError] = useState<string | null>(null);
+  const shortcutsDialogRef = useRef<HTMLDialogElement | null>(null);
+  const shortcutsTitleId = useId();
+
+  const loadMatchByKey = useCallback(async (key: string): Promise<FullMatchJson | null> => {
+    const r = await fetch(`${API_CONFIG.matchesUrl}/matches/${encodeURIComponent(key)}/`);
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`Match transcript unavailable (HTTP ${r.status})`);
+    return (await r.json()) as FullMatchJson;
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setError(null);
+    setMatch(null);
+    setLoading(true);
+    setXsl(null);
+    setBoardHtml(null);
+    setResolvedKey(matchId);
+
+    const loadLogsForKey = (key: string) => {
+      const legacyMatchUrl = `http://matches.ggp.org/matches/${key}/`;
+      fetch(`${API_CONFIG.databaseUrl}/query/filterLog,${encodeURIComponent(legacyMatchUrl)}`)
+        .then((r) => (r.ok ? (r.json() as Promise<{ playerLogs?: string[] }>) : null))
+        .then((data) => {
+          if (!cancelled && data?.playerLogs?.length) {
+            setLogPlayers(data.playerLogs);
+            setSelectedLogPlayer(data.playerLogs[0] ?? '');
+          }
+        })
+        .catch(() => {});
+    };
+
+    (async () => {
+      try {
+        let activeKey = matchId;
+        let data = await loadMatchByKey(activeKey);
+
+        // Fallback: if URL contained a legacy/human matchId instead of the 40-char hash key, resolve it via search API
+        if (!data) {
+          const searchRes = await fetch(
+            `${API_CONFIG.databaseUrl}/api/search/matches?q=${encodeURIComponent(matchId)}&limit=5`
+          );
+          if (searchRes.ok) {
+            const searchJson = (await searchRes.json()) as SearchMatchesResponse;
+            const exact =
+              searchJson.matches?.find((m) => m.matchId === matchId) ?? searchJson.matches?.[0];
+            const fallbackKey = exact ? extractMatchKeyFromUrl(exact.matchURL) : '';
+            if (fallbackKey && fallbackKey !== activeKey) {
+              activeKey = fallbackKey;
+              data = await loadMatchByKey(activeKey);
+            }
+          }
+        }
+
+        if (!data) {
+          throw new Error('Match transcript unavailable (HTTP 404)');
+        }
+        if (cancelled) return;
+
+        setResolvedKey(activeKey);
+        setMatch(data);
+        setLoading(false);
+        setStep(Math.max(0, (data.states?.length ?? 1) - 1));
+        loadLogsForKey(activeKey);
+
+        const repoPath = parseGameRepoPath(data.gameMetaURL);
+        if (repoPath) {
+          const repoBase = `${API_CONFIG.repositoryUrl}/${repoPath.repo}`;
+          setXslRepoBase(repoBase);
+          const metaUrl = `${repoBase}/games/${repoPath.gameKey}/${repoPath.version}/`;
+          cachedFetchJson<{ stylesheet?: string }>(metaUrl, {
+            freshTtlMs: 300_000,
+            staleTtlMs: 1_800_000
+          })
+            .then((meta) => {
+              if (!meta?.stylesheet || cancelled) return;
+              return cachedFetchText(`${metaUrl}${meta.stylesheet}`, {
+                freshTtlMs: 600_000,
+                staleTtlMs: 1_800_000
+              }).then((text) => {
+                if (!cancelled && text) setXsl(text);
+              });
+            })
+            .catch(() => {});
+        }
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed loading match');
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [matchId, loadMatchByKey]);
+
+  // Live updates for in-progress matches via database SSE stream
+  useEffect(() => {
+    if (!match || match.isCompleted || match.isAborted || !resolvedKey) return;
+    if (typeof EventSource === 'undefined') return;
+    let cancelled = false;
+    const es = new EventSource(`${API_CONFIG.databaseUrl}/events/match/${encodeURIComponent(resolvedKey)}`);
+    es.addEventListener('update', () => {
+      loadMatchByKey(resolvedKey)
+        .then((fresh) => {
+          if (!cancelled && fresh) {
+            setMatch(fresh);
+            setStep((prev) => {
+              const oldMax = Math.max(0, (match.states?.length ?? 1) - 1);
+              const nextMax = Math.max(0, (fresh.states?.length ?? 1) - 1);
+              return prev >= oldMax ? nextMax : prev;
+            });
+          }
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+      es.close();
+    };
+  }, [match, resolvedKey, loadMatchByKey]);
+
+  useEffect(() => {
+    if (!playing || !match?.states?.length) return;
+    const timer = window.setInterval(() => {
+      setStep((s) => {
+        if (s >= (match.states?.length ?? 1) - 1) {
+          setPlaying(false);
+          return s;
+        }
+        return s + 1;
+      });
+    }, 900);
+    return () => window.clearInterval(timer);
+  }, [playing, match]);
+
+  useEffect(() => {
+    if (!xsl || !match?.states?.length) {
+      setBoardHtml(null);
+      return;
+    }
+    const rawState = match.states[step] ?? '';
+    let cancelled = false;
+    renderGameState(gdlStateToXml(rawState), xsl, {
+      repoBaseUrl: xslRepoBase,
+      width: 400,
+      height: 400
+    })
+      .then((html) => {
+        if (!cancelled) setBoardHtml(html);
+      })
+      .catch(() => {
+        if (!cancelled) setBoardHtml(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [xsl, xslRepoBase, match, step]);
+
+  useEffect(() => {
+    if (!selectedLogPlayer) {
+      setLogData(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`${API_CONFIG.databaseUrl}/logs/${encodeURIComponent(resolvedKey)}/${encodeURIComponent(selectedLogPlayer)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled) setLogData(data);
+      })
+      .catch(() => {
+        if (!cancelled) setLogData(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [resolvedKey, selectedLogPlayer]);
+
+  const maxStep = Math.max(0, (match?.states?.length ?? 1) - 1);
+  const hasStates = Boolean(match?.states?.length);
+  const moveRows: MoveRow[] = (match?.moves ?? []).map((moves, idx) => ({
+    stepIndex: idx + 1,
+    moves
+  }));
+
+  const goFirst = useCallback(() => {
+    setPlaying(false);
+    setStep(0);
+  }, []);
+
+  const goPrev = useCallback(() => {
+    setPlaying(false);
+    setStep((s) => Math.max(0, s - 1));
+  }, []);
+
+  const goNext = useCallback(() => {
+    setPlaying(false);
+    setStep((s) => Math.min(maxStep, s + 1));
+  }, [maxStep]);
+
+  const goLast = useCallback(() => {
+    setPlaying(false);
+    setStep(maxStep);
+  }, [maxStep]);
+
+  const togglePlay = useCallback(() => {
+    if (maxStep === 0) return;
+    if (!playing && step >= maxStep) {
+      setStep(0);
+      setPlaying(true);
+    } else {
+      setPlaying((p) => !p);
+    }
+  }, [maxStep, playing, step]);
+
+  const openShortcutsDialog = useCallback(() => {
+    const dlg = shortcutsDialogRef.current;
+    if (!dlg || dlg.open) return;
+    if (typeof dlg.showModal === 'function') {
+      dlg.showModal();
+    } else {
+      dlg.setAttribute('open', '');
+    }
+  }, []);
+
+  const closeShortcutsDialog = useCallback(() => {
+    const dlg = shortcutsDialogRef.current;
+    if (!dlg || !dlg.open) return;
+    if (typeof dlg.close === 'function') {
+      dlg.close();
+    } else {
+      dlg.removeAttribute('open');
+    }
+  }, []);
+
+  const toggleShortcutsDialog = useCallback(() => {
+    const dlg = shortcutsDialogRef.current;
+    if (!dlg) return;
+    if (dlg.open) {
+      closeShortcutsDialog();
+    } else {
+      openShortcutsDialog();
+    }
+  }, [openShortcutsDialog, closeShortcutsDialog]);
+
+  // Light-dismiss fallback for browsers without <dialog closedby="any"> (e.g. Safari)
+  useEffect(() => {
+    const dlg = shortcutsDialogRef.current;
+    if (!dlg || typeof HTMLDialogElement === 'undefined' || 'closedBy' in HTMLDialogElement.prototype) {
+      return;
+    }
+    const isOutside = (e: PointerEvent) => {
+      const r = dlg.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    const onPointerDown = (e: PointerEvent) => {
+      pressedOutside = dlg.open && isOutside(e);
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (pressedOutside && dlg.open && isOutside(e)) {
+        closeShortcutsDialog();
+      }
+      pressedOutside = false;
+    };
+    dlg.addEventListener('pointerdown', onPointerDown);
+    dlg.addEventListener('pointerup', onPointerUp);
+    return () => {
+      dlg.removeEventListener('pointerdown', onPointerDown);
+      dlg.removeEventListener('pointerup', onPointerUp);
+    };
+  }, [closeShortcutsDialog]);
+
+  // Global keyboard shortcuts for match replay and '?' popup
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isEditableTarget(e.target)) return;
+
+      if (e.key === '?') {
+        e.preventDefault();
+        toggleShortcutsDialog();
+        return;
+      }
+
+      if (shortcutsDialogRef.current?.open) {
+        return;
+      }
+
+      if (!hasStates) return;
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goPrev();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        goNext();
+      } else if (e.key === 'Home' || e.key === 'f' || e.key === 'F' || e.key === '0') {
+        e.preventDefault();
+        goFirst();
+      } else if (e.key === 'End' || e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        goLast();
+      } else if (e.key === 'p' || e.key === 'P') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === ' ' || e.code === 'Space') {
+        if (e.target instanceof HTMLElement && e.target.closest('button, a, summary, input, select, textarea')) {
+          return;
+        }
+        e.preventDefault();
+        togglePlay();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hasStates, goFirst, goPrev, goNext, goLast, togglePlay, toggleShortcutsDialog]);
+
+  const refreshNow = async () => {
+    if (!resolvedKey) return;
+    try {
+      const fresh = await loadMatchByKey(resolvedKey);
+      if (fresh) {
+        setMatch(fresh);
+        setStep(Math.max(0, (fresh.states?.length ?? 1) - 1));
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed refreshing match');
+    }
+  };
+
+  const gameRepoPath = parseGameRepoPath(match?.gameMetaURL);
+  const rawMatchUrl = `${API_CONFIG.matchesUrl}/matches/${encodeURIComponent(resolvedKey)}/`;
+
+  return (
+    <div className="ggp-stack ggp-viewer-page">
+      <div className="ggp-row ggp-space-between">
+        <div>
+          <h1 style={{ margin: 0 }}>
+            {match && gameRepoPath ? (
+              <a
+                href={`${API_CONFIG.repositoryUrl}/?repo=${encodeURIComponent(gameRepoPath.repo)}&game=${encodeURIComponent(gameRepoPath.gameKey)}`}
+                style={{ color: 'inherit', textDecoration: 'none' }}
+              >
+                {formatGameKey(match.gameMetaURL)}
+              </a>
+            ) : match ? (
+              formatGameKey(match.gameMetaURL)
+            ) : (
+              `Match ${matchId.slice(0, 12)}`
+            )}
+          </h1>
+          <p className="ggp-mono" style={{ margin: '0.25rem 0 0', color: 'var(--ggp-text-muted)' }}>
+            {resolveHostLabel(host)} · {match?.matchId || matchId}
+          </p>
+        </div>
+        <div className="ggp-row" style={{ flexWrap: 'wrap', gap: '0.45rem' }}>
+          {match ? (
+            match.isCompleted ? (
+              <StatusBadge tone="success" label="Completed" />
+            ) : match.isAborted ? (
+              <StatusBadge tone="danger" label="Aborted" />
+            ) : (
+              <StatusBadge tone="info" label="In Progress" />
+            )
+          ) : null}
+          {match?.matchHostSignature ? (
+            <StatusBadge tone="success" label="Signed match" />
+          ) : match ? (
+            <StatusBadge tone="warning" label="Unsigned" />
+          ) : null}
+          {match ? (
+            <a
+              className="ggp-btn"
+              href={rawMatchUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Raw JSON ↗
+            </a>
+          ) : null}
+          <Link className="ggp-btn" to={`/view/${host}/matches/`}>
+            Back to matches
+          </Link>
+        </div>
+      </div>
+
+      <ViewerSubnav host={host} active="matches" />
+
+      {error ? <AlertBanner tone="warning">{error}</AlertBanner> : null}
+
+      {loading && !match ? (
+        <section className="ggp-card">
+          <p style={{ margin: 0, color: 'var(--ggp-text-muted)' }}>Loading match transcript…</p>
+        </section>
+      ) : null}
+
+      {match ? (
+        <section className="ggp-card ggp-row ggp-space-between" aria-label="Match summary">
+          <div className="ggp-row" style={{ gap: '0.5rem 0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            {(match.playerNamesFromHost ?? []).map((rawName, idx) => {
+              const name = (rawName ?? '').replace(/\uFFFD+/g, '').trim() || `Player ${idx + 1}`;
+              const role = match.gameRoleNames?.[idx];
+              const score = match.goalValues?.[idx];
+              const canLink = Boolean(rawName && rawName.trim() && name.toLowerCase() !== 'human');
+              return (
+                <span key={`${name}-${idx}`} className="ggp-badge ggp-match-player-pill">
+                  {canLink ? (
+                    <Link
+                      to={`/view/${host}/players/${encodeURIComponent(name)}/`}
+                      style={{ color: 'inherit', fontWeight: 700, textDecoration: 'none' }}
+                    >
+                      {name}
+                    </Link>
+                  ) : (
+                    <strong>{name}</strong>
+                  )}
+                  {role ? ` (${role})` : ''}
+                  {typeof score === 'number' ? `: ${score}` : ''}
+                </span>
+              );
+            })}
+            <span style={{ color: 'var(--ggp-text-muted)', fontSize: '0.9rem' }}>
+              {moveRows.length} {moveRows.length === 1 ? 'move' : 'moves'}
+              {match.startTime ? ` · Started ${new Date(match.startTime).toLocaleString()}` : ''}
+            </span>
+          </div>
+          {!match.isCompleted && !match.isAborted ? (
+            <button type="button" className="ggp-btn" onClick={() => void refreshNow()}>
+              Refresh
+            </button>
+          ) : null}
+        </section>
+      ) : null}
+
+      {match?.states?.length ? (
+        <section className="ggp-card ggp-stack">
+          <div className="ggp-replay-toolbar">
+            <div className="ggp-replay-buttons">
+              <button type="button" className="ggp-btn" onClick={goFirst} disabled={step === 0} title="First (Home / F)">
+                First
+              </button>
+              <button type="button" className="ggp-btn" onClick={goPrev} disabled={step === 0} title="Previous step (←)">
+                Prev
+              </button>
+              <button
+                type="button"
+                className="ggp-btn"
+                onClick={togglePlay}
+                disabled={maxStep === 0}
+                title={step >= maxStep ? 'Replay from start (Space / P)' : 'Play / Pause (Space / P)'}
+              >
+                {playing ? 'Pause' : 'Play'}
+              </button>
+              <button type="button" className="ggp-btn" onClick={goNext} disabled={step >= maxStep} title="Next step (→)">
+                Next
+              </button>
+              <button type="button" className="ggp-btn" onClick={goLast} disabled={step >= maxStep} title="Last (End / L)">
+                Last
+              </button>
+            </div>
+            <div className="ggp-replay-scrubber">
+              <input
+                type="range"
+                min={0}
+                max={maxStep}
+                value={step}
+                aria-label="Match step"
+                onChange={(e) => {
+                  setPlaying(false);
+                  setStep(Number(e.target.value));
+                }}
+              />
+              <span className="ggp-replay-step">
+                Step {step} / {maxStep}
+              </span>
+              <button
+                type="button"
+                className="ggp-shortcuts-btn"
+                aria-label="Keyboard shortcuts"
+                title="Keyboard shortcuts (?)"
+                onClick={openShortcutsDialog}
+              >
+                <kbd className="ggp-kbd">?</kbd>
+              </button>
+            </div>
+          </div>
+
+          {boardHtml ? (
+            <>
+              <SandboxedBoardFrame html={boardHtml} title={`Board state step ${step}`} />
+              <details>
+                <summary>Raw GDL state</summary>
+                <pre className="ggp-log-pre">{match.states[step]}</pre>
+              </details>
+            </>
+          ) : (
+            <pre className="ggp-log-pre">{match.states[step]}</pre>
+          )}
+        </section>
+      ) : null}
+
+      {moveRows.length > 0 ? (
+        <div className="ggp-match-moves-table">
+          <DataTable<MoveRow>
+            caption="Move history (select a step to view that board state)"
+            rows={moveRows}
+            rowKey={(row) => String(row.stepIndex)}
+            columns={[
+              {
+                key: 'moveNum',
+                header: '#',
+                isRowHeader: true,
+                render: (row) => (
+                  <button
+                    type="button"
+                    className="ggp-btn ggp-move-step-btn"
+                    style={{
+                      fontWeight: step === row.stepIndex ? 700 : 400
+                    }}
+                    aria-current={step === row.stepIndex ? 'step' : undefined}
+                    onClick={() => {
+                      setPlaying(false);
+                      setStep(Math.min(maxStep, row.stepIndex));
+                    }}
+                  >
+                    {row.stepIndex}
+                    {step === row.stepIndex ? ' ●' : ''}
+                  </button>
+                )
+              },
+              ...(match?.playerNamesFromHost ?? []).map((player, i) => ({
+                key: `p${i}`,
+                header: (player ?? '').replace(/\uFFFD+/g, '').trim() || `Role ${i + 1}`,
+                render: (row: MoveRow) => <span className="ggp-mono">{row.moves[i] ?? '—'}</span>
+              }))
+            ]}
+          />
+        </div>
+      ) : match ? (
+        <section className="ggp-card">
+          <p style={{ margin: 0, color: 'var(--ggp-text-muted)' }}>
+            No moves have been recorded for this match yet (only the initial step 0 state was published).
+          </p>
+        </section>
+      ) : null}
+
+      {logPlayers.length > 0 ? (
+        <section className="ggp-card ggp-stack">
+          <div className="ggp-row ggp-space-between">
+            <h2 style={{ margin: 0 }}>Player Exponent Logs</h2>
+            <select
+              className="ggp-select"
+              aria-label="Select player log"
+              value={selectedLogPlayer}
+              onChange={(e) => setSelectedLogPlayer(e.target.value)}
+            >
+              {logPlayers.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+          {logData ? <SandboxedLogFrame logData={logData} title={`${selectedLogPlayer} log`} /> : null}
+        </section>
+      ) : null}
+
+      <dialog
+        ref={shortcutsDialogRef}
+        className="ggp-shortcuts-dialog"
+        aria-labelledby={shortcutsTitleId}
+        {...({ closedby: 'any' } as Record<string, unknown>)}
+      >
+        <div className="ggp-shortcuts-dialog-header">
+          <h2 id={shortcutsTitleId}>Keyboard Shortcuts</h2>
+          <form method="dialog">
+            <button
+              type="submit"
+              className="ggp-btn"
+              autoFocus
+              onClick={(e) => {
+                const dlg = shortcutsDialogRef.current;
+                if (dlg && typeof dlg.close !== 'function') {
+                  e.preventDefault();
+                  dlg.removeAttribute('open');
+                }
+              }}
+            >
+              Close
+            </button>
+          </form>
+        </div>
+        <dl className="ggp-shortcuts-list">
+          {MATCH_SHORTCUTS.map((item) => (
+            <div key={item.description} style={{ display: 'contents' }}>
+              <dt className="ggp-shortcuts-keys">
+                {item.keys.map((k, idx) => (
+                  <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                    {idx > 0 ? <span className="ggp-shortcuts-sep">/</span> : null}
+                    <kbd className="ggp-kbd">{k}</kbd>
+                  </span>
+                ))}
+              </dt>
+              <dd>{item.description}</dd>
+            </div>
+          ))}
+        </dl>
+      </dialog>
+    </div>
+  );
+}
