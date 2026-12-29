@@ -8,6 +8,7 @@ import {
   extractMatchKeyFromUrl,
   getMatchLifecycleStatus,
   isMatchInProgress,
+  isTiltyardHost,
   usePlayerActivityMap
 } from '@ggp/ui';
 import { API_CONFIG, formatGameKey, resolveHostHash, resolveHostLabel } from '../config.js';
@@ -105,7 +106,9 @@ export function LivePage() {
   const { host = 'tiltyard' } = useParams();
   const hostHash = resolveHostHash(host);
   const recentUrl = `${API_CONFIG.databaseUrl}/query/filter,recent,${encodeURIComponent(hostHash)}`;
-  const playerActivity = usePlayerActivityMap();
+  const playerActivity = usePlayerActivityMap({
+    enabled: isTiltyardHost(hostHash) || hostHash === 'all'
+  });
   const [rows, setRows] = useState<LiveRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -246,7 +249,7 @@ export function LivePage() {
                     </div>
                     <div className="ggp-match-mobile-sub">
                       <span className="ggp-match-mobile-players">
-                        {r.meta ? renderPlayersList(r.meta, playerActivity) : `Match ${r.matchKey.slice(0, 12)}`}
+                        {r.meta ? renderPlayersList(r.meta, playerActivity, hostHash) : `Match ${r.matchKey.slice(0, 12)}`}
                       </span>
                       {movesText ? <span className="ggp-match-mobile-moves">· {movesText}</span> : null}
                     </div>
@@ -259,7 +262,7 @@ export function LivePage() {
               header: 'Players',
               render: (r) =>
                 r.meta ? (
-                  <span className="ggp-match-players-cell">{renderPlayersList(r.meta, playerActivity)}</span>
+                  <span className="ggp-match-players-cell">{renderPlayersList(r.meta, playerActivity, hostHash)}</span>
                 ) : (
                   <span className="ggp-mono">{r.matchKey.slice(0, 14)}…</span>
                 )

@@ -3,6 +3,7 @@ import { cachedFetchJson, peekCachedJson } from '../cache/cachedFetch.js';
 import {
   computePlayerActivityEntry,
   extractRecentMatchPlayerTimestamps,
+  isTiltyardMatch,
   type PlayerActivityStatus,
   type TiltyardPlayerActivityInput
 } from '../players/playerActivity.js';
@@ -62,6 +63,7 @@ interface CachedPlayer {
   agon?: number;
   matches?: number;
   isActive: boolean;
+  isTiltyardPlayer: boolean;
   activityStatus: PlayerActivityStatus;
   lastActiveAt?: number | null;
   isRegisteredForTourney: boolean;
@@ -551,7 +553,7 @@ function buildGlobalIndex({
   // Merge players from Tiltyard registry (active/inactive) + overall stats (Elo, Agon, match counts)
   const nowForPlayers = Date.now();
   const recentPlayerTs = extractRecentMatchPlayerTimestamps([
-    ...(recentRaw?.queryMatches ?? []),
+    ...(recentRaw?.queryMatches ?? []).filter(isTiltyardMatch),
     ...(tiltyardRequestedRaw?.queryMatches ?? [])
   ]);
   const tiltyardByName = new Map<string, RawTiltyardPlayer>();
@@ -562,6 +564,7 @@ function buildGlobalIndex({
       existing = {
         name,
         isActive: false,
+        isTiltyardPlayer: false,
         activityStatus: 'inactive',
         lastActiveAt: null,
         isRegisteredForTourney: false,
@@ -578,11 +581,12 @@ function buildGlobalIndex({
       if (!name) continue;
       tiltyardByName.set(name, { ...p, name });
       const entry = ensurePlayer(name);
+      entry.isTiltyardPlayer = true;
       if (p?.isRegisteredForTourney) entry.isRegisteredForTourney = true;
     }
   }
 
-  const ingestStats = (stats: OverallStatsResponse | null) => {
+  const ingestStats = (stats: OverallStatsResponse | null, isTiltyardSource: boolean) => {
     if (!stats) return;
     const names = new Set<string>([
       ...(stats.observedPlayers ?? []),
@@ -594,6 +598,7 @@ function buildGlobalIndex({
     for (const name of names) {
       if (!name) continue;
       const entry = ensurePlayer(name);
+      if (isTiltyardSource) entry.isTiltyardPlayer = true;
       const rawElo =
         stats.eloRank?.[name] ??
         stats.eloRatings?.[name] ??
@@ -622,8 +627,13 @@ function buildGlobalIndex({
       }
     }
   };
-  ingestStats(tiltyardStats);
-  ingestStats(allStats);
+  ingestStats(tiltyardStats, true);
+  ingestStats(allStats, false);
+
+  for (const name of Object.keys(recentPlayerTs)) {
+    const existing = playerMap.get(name);
+    if (existing) existing.isTiltyardPlayer = true;
+  }
 
   for (const entry of playerMap.values()) {
     const ty = tiltyardByName.get(entry.name) ?? null;
@@ -631,7 +641,7 @@ function buildGlobalIndex({
     const computed = computePlayerActivityEntry(ty, dbTs > 0 ? dbTs : null, nowForPlayers);
     entry.activityStatus = computed.status;
     entry.lastActiveAt = computed.lastActiveAt;
-    entry.isActive = computed.status === 'active';
+    entry.isActive = entry.isTiltyardPlayer && computed.status === 'active';
   }
 
   const players = Array.from(playerMap.values()).sort(
@@ -867,8 +877,9 @@ export function useOmniSearch({ open, query }: { open: boolean; query: string })
           subtitle: parts.length > 0 ? parts.join(' · ') : 'Registered player',
           badge: p.isActive ? 'Active' : 'Player',
           href: `https://www.ggp.org/view/tiltyard/players/${encodeURIComponent(p.name)}/`,
-          activityStatus: p.activityStatus,
-          lastActiveAt: p.lastActiveAt
+          ...(p.isTiltyardPlayer
+            ? { activityStatus: p.activityStatus, lastActiveAt: p.lastActiveAt }
+            : {})
         };
         return { item, score: baseScore + boost };
       })

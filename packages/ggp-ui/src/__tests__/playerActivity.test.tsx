@@ -1,15 +1,25 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, renderHook, screen, waitFor } from '@testing-library/react';
 import {
   PLAYER_RECENT_WINDOW_MS,
   PlayerActivityLegend,
   PlayerStatusDot,
+  TILTYARD_HOST_HASH,
+  clearGgpCache,
   computePlayerActivityEntry,
-  isRealPlayerName
+  isRealPlayerName,
+  isTiltyardHost,
+  isTiltyardMatch,
+  usePlayerActivityMap
 } from '../index.js';
 
 describe('playerActivity', () => {
   const NOW = 1_800_000_000_000;
+
+  afterEach(() => {
+    clearGgpCache();
+    vi.restoreAllMocks();
+  });
 
   it('classifies active, past-week recent, and inactive players accurately', () => {
     expect(
@@ -77,5 +87,38 @@ describe('playerActivity', () => {
     expect(screen.getByRole('img', { name: /^Active in the past week/i })).toHaveClass('is-recent');
     expect(screen.getByRole('img', { name: /^Inactive/i })).toHaveClass('is-inactive');
     expect(screen.getByLabelText('Player activity key')).toBeInTheDocument();
+  });
+
+  it('scopes activity lookup strictly to Tiltyard hosts and matches, and skips fetches when disabled', async () => {
+    expect(isTiltyardHost('tiltyard')).toBe(true);
+    expect(isTiltyardHost('Tiltyard')).toBe(true);
+    expect(isTiltyardHost(TILTYARD_HOST_HASH)).toBe(true);
+    expect(isTiltyardHost('dresden')).toBe(false);
+    expect(isTiltyardHost('f69721b2f73839e513eed991e96824f1af218ac1')).toBe(false);
+    expect(isTiltyardHost('all')).toBe(false);
+
+    expect(isTiltyardMatch({ hashedMatchHostPK: TILTYARD_HOST_HASH })).toBe(true);
+    expect(isTiltyardMatch({ hashedMatchHostPK: 'f69721b2f73839e513eed991e96824f1af218ac1', matchId: 'tiltyard.fake.1' })).toBe(false);
+    expect(isTiltyardMatch({ matchId: 'tiltyard.hex.123' })).toBe(true);
+    expect(isTiltyardMatch({ matchId: 'sheep_and_wolf.1380813836966' })).toBe(false);
+    expect(isTiltyardMatch(null)).toBe(false);
+
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const disabled = renderHook(() => usePlayerActivityMap({ enabled: false }));
+    expect(disabled.result.current.loaded).toBe(true);
+    expect(disabled.result.current.getTiltyardEntry('Webplayer-0')).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const enabled = renderHook(() =>
+      usePlayerActivityMap({
+        tiltyardPlayers: [{ name: 'Webplayer-0', isEnabled: true, activityState: 'active' }],
+        overallLastPlayed: {}
+      })
+    );
+    await waitFor(() => expect(enabled.result.current.loaded).toBe(true));
+    expect(enabled.result.current.getTiltyardEntry('Webplayer-0')?.status).toBe('active');
+    expect(enabled.result.current.getTiltyardEntry('DresdenOnlyBot')).toBeNull();
   });
 });

@@ -8,6 +8,7 @@ import {
   PlayerStatusDot,
   cachedFetchJson,
   isRealPlayerName,
+  isTiltyardHost,
   peekCachedJson,
   usePlayerActivityMap,
   type PlayerActivityStatus
@@ -97,6 +98,8 @@ export function PlayersPage() {
   const { host = 'tiltyard', playerName } = useParams();
   const navigate = useNavigate();
   const hostHash = resolveHostHash(host);
+  const isTiltyard = isTiltyardHost(hostHash);
+  const isAllHosts = hostHash === 'all';
   const overallUrl = `${API_CONFIG.databaseUrl}/statistics/${encodeURIComponent(hostHash)}/overall`;
   const detailUrl = playerName
     ? `${API_CONFIG.databaseUrl}/statistics/${encodeURIComponent(hostHash)}/players/${encodeURIComponent(playerName)}`
@@ -106,10 +109,20 @@ export function PlayersPage() {
     detailUrl ? peekCachedJson<PlayerDetailStats>(detailUrl) : null
   );
   const playerActivity = usePlayerActivityMap(
-    hostHash === '90bd08a7df7b8113a45f1e537c1853c3974006b2' && overall?.lastPlayed
-      ? { overallLastPlayed: overall.lastPlayed }
-      : undefined
+    isTiltyard
+      ? overall?.lastPlayed
+        ? { overallLastPlayed: overall.lastPlayed }
+        : undefined
+      : isAllHosts
+        ? undefined
+        : { enabled: false }
   );
+  const getDotEntry = (name?: string | null) => {
+    if (!isRealPlayerName(name)) return null;
+    if (isTiltyard) return playerActivity.getEntry(name);
+    if (isAllHosts) return playerActivity.getTiltyardEntry(name);
+    return null;
+  };
   const [loading, setLoading] = useState<boolean>(() =>
     !(playerName ? detailUrl && peekCachedJson(detailUrl) : peekCachedJson(overallUrl))
   );
@@ -283,7 +296,7 @@ export function PlayersPage() {
       typeof detail?.lastPlayed === 'number' && Number.isFinite(detail.lastPlayed) && detail.lastPlayed > 0
         ? new Date(detail.lastPlayed).toLocaleDateString()
         : null;
-    const detailActivity = isRealPlayerName(playerName) ? playerActivity.getEntry(playerName) : null;
+    const detailActivity = getDotEntry(playerName);
 
     return (
       <div className="ggp-stack ggp-viewer-page">
@@ -419,7 +432,7 @@ export function PlayersPage() {
                         isRowHeader: true,
                         sortValue: (r) => r.opponent,
                         render: (r) => {
-                          const entry = isRealPlayerName(r.opponent) ? playerActivity.getEntry(r.opponent) : null;
+                          const entry = getDotEntry(r.opponent);
                           return (
                             <Link
                               className="ggp-match-game-link ggp-player-inline"
@@ -503,15 +516,19 @@ export function PlayersPage() {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
-        <label className="ggp-toggle-label">
-          <input
-            type="checkbox"
-            checked={activeFirst}
-            onChange={(e) => setActiveFirst(e.target.checked)}
-          />
-          Active first
-        </label>
-        <PlayerActivityLegend />
+        {isTiltyard || isAllHosts ? (
+          <>
+            <label className="ggp-toggle-label">
+              <input
+                type="checkbox"
+                checked={activeFirst}
+                onChange={(e) => setActiveFirst(e.target.checked)}
+              />
+              Active first
+            </label>
+            <PlayerActivityLegend />
+          </>
+        ) : null}
         <span className="ggp-viewer-count">
           {filtered.length.toLocaleString()} {filtered.length === 1 ? 'player' : 'players'}
         </span>
@@ -541,9 +558,9 @@ export function PlayersPage() {
           loading={loading && ranked.length === 0}
           defaultSort={{ key: 'agon', direction: 'desc' }}
           priorityComparator={(a, b) => {
-            if (!activeFirst) return 0;
-            const sa = isRealPlayerName(a.name) ? playerActivity.getStatus(a.name) : 'inactive';
-            const sb = isRealPlayerName(b.name) ? playerActivity.getStatus(b.name) : 'inactive';
+            if (!activeFirst || (!isTiltyard && !isAllHosts)) return 0;
+            const sa = getDotEntry(a.name)?.status ?? 'inactive';
+            const sb = getDotEntry(b.name)?.status ?? 'inactive';
             return activityTier(sa) - activityTier(sb);
           }}
           tieBreakComparator={(a, b) => {
@@ -580,7 +597,7 @@ export function PlayersPage() {
                 const metaParts: string[] = [];
                 if (r.matches !== null) metaParts.push(`${r.matches.toLocaleString()} ${r.matches === 1 ? 'match' : 'matches'}`);
                 if (r.avgScore !== null) metaParts.push(`${r.avgScore.toFixed(1)} avg`);
-                const entry = isRealPlayerName(r.name) ? playerActivity.getEntry(r.name) : null;
+                const entry = getDotEntry(r.name);
                 return (
                   <div className="ggp-match-primary">
                     <Link

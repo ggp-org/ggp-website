@@ -33,6 +33,7 @@ export interface CondensedGameMatch {
   matchId?: string;
   matchURL?: string;
   gameMetaURL?: string;
+  hashedMatchHostPK?: string;
   startTime?: number;
   isCompleted?: boolean;
   isAborted?: boolean;

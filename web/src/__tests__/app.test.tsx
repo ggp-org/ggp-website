@@ -823,4 +823,98 @@ describe('ggp-website SPA', () => {
     await waitFor(() => expect(oldView.getByText('( place 1 1 )')).toBeInTheDocument());
     expect(oldView.queryByRole('columnheader', { name: 'When' })).not.toBeInTheDocument();
   });
+
+  it('hides player activity dots, legend, and Active first on Dresden while keeping them on Tiltyard', async () => {
+    const now = Date.now();
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/statistics/f69721b2f73839e513eed991e96824f1af218ac1/overall')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            eloRank: { Denis: 210, JBaumV1: 180 },
+            agonScaledSkill: { Denis: 0.72, JBaumV1: 0.65 },
+            averageScore: { Denis: [60, 40], JBaumV1: [50, 35] }
+          })
+        };
+      }
+      if (url.includes('/query/filter,recent,f69721b2f73839e513eed991e96824f1af218ac1')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            queryCursor: '',
+            queryMatches: [
+              {
+                matchURL: 'https://matches.ggp.org/matches/dresden111/',
+                matchId: 'sheep_and_wolf.1380813836966',
+                hashedMatchHostPK: 'f69721b2f73839e513eed991e96824f1af218ac1',
+                gameMetaURL: 'https://games.ggp.org/dresden/games/sheep_and_wolf/v0/',
+                playerNamesFromHost: ['Denis', 'JBaumV1'],
+                isCompleted: true,
+                startTime: 1380813836966
+              }
+            ]
+          })
+        };
+      }
+      if (url.includes('/statistics/90bd08a7df7b8113a45f1e537c1853c3974006b2/overall')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            eloRank: { 'Webplayer-0': 100 },
+            agonScaledSkill: { 'Webplayer-0': 0.4 },
+            averageScore: { 'Webplayer-0': [50, 12] },
+            lastPlayed: { 'Webplayer-0': now - 60_000 }
+          })
+        };
+      }
+      if (url.includes('tiltyard.ggp.org/data/players/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            'Webplayer-0': { name: 'Webplayer-0', isEnabled: true, activityState: 'active', lastActiveAt: now - 60_000 }
+          })
+        };
+      }
+      if (url.includes('/query/filter,recent,90bd08a7df7b8113a45f1e537c1853c3974006b2')) {
+        return { ok: true, status: 200, json: async () => ({ queryMatches: [] }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    const dresdenPlayers = render(
+      <MemoryRouter initialEntries={['/view/dresden/players/']}>
+        <App />
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(screen.getAllByText('Denis').length).toBeGreaterThan(0));
+    expect(dresdenPlayers.container.querySelectorAll('.ggp-player-dot')).toHaveLength(0);
+    expect(screen.queryByRole('checkbox', { name: /Active first/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Player activity key')).not.toBeInTheDocument();
+    dresdenPlayers.unmount();
+
+    const dresdenMatches = render(
+      <MemoryRouter initialEntries={['/view/dresden/matches/']}>
+        <App />
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(screen.getByText(/Sheep and wolf/i)).toBeInTheDocument());
+    expect(dresdenMatches.container.querySelectorAll('.ggp-player-dot')).toHaveLength(0);
+    dresdenMatches.unmount();
+
+    const tiltyardPlayers = render(
+      <MemoryRouter initialEntries={['/view/tiltyard/players/']}>
+        <App />
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(screen.getAllByText('Webplayer-0').length).toBeGreaterThan(0));
+    expect(tiltyardPlayers.container.querySelectorAll('.ggp-player-dot').length).toBeGreaterThan(0);
+    expect(screen.getByRole('checkbox', { name: /Active first/i })).toBeInTheDocument();
+    expect(screen.getByLabelText('Player activity key')).toBeInTheDocument();
+    tiltyardPlayers.unmount();
+  });
 });

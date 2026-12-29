@@ -9,6 +9,8 @@ import {
   extractMatchKeyFromUrl,
   getMatchLifecycleStatus,
   isRealPlayerName,
+  isTiltyardHost,
+  isTiltyardMatch,
   peekCachedJson,
   usePlayerActivityMap,
   type PlayerActivityLookup
@@ -18,6 +20,7 @@ import { API_CONFIG, KNOWN_HOSTS, formatGameKey, resolveHostHash, resolveHostLab
 export interface CondensedMatch {
   matchURL?: string;
   matchId?: string;
+  hashedMatchHostPK?: string;
   startTime?: number;
   matchLength?: number;
   lastUpdated?: number;
@@ -131,15 +134,29 @@ function getWinnerIndices(match: CondensedMatch): Set<number> {
   return winners;
 }
 
-export function renderPlayersList(match: CondensedMatch, playerActivity?: PlayerActivityLookup) {
+export function renderPlayersList(
+  match: CondensedMatch,
+  playerActivity?: PlayerActivityLookup,
+  hostHash?: string
+) {
   const names = match.playerNamesFromHost ?? [];
   if (names.length === 0) return '—';
   const cleanNames = names.map((n) => (n ?? '').replace(/\uFFFD+/g, '').trim());
   if (cleanNames.every((n) => !n)) return '—';
+  const allowDots = Boolean(
+    playerActivity &&
+      (!hostHash || isTiltyardHost(hostHash) || hostHash === 'all') &&
+      (match.hashedMatchHostPK || hostHash === 'all' ? isTiltyardMatch(match) : true)
+  );
   const winners = getWinnerIndices(match);
   return cleanNames.map((name, idx) => {
     const isWinner = winners.has(idx);
-    const entry = playerActivity && isRealPlayerName(name) ? playerActivity.getEntry(name) : null;
+    const entry =
+      allowDots && playerActivity && isRealPlayerName(name)
+        ? hostHash === 'all'
+          ? playerActivity.getTiltyardEntry(name)
+          : playerActivity.getEntry(name)
+        : null;
     return (
       <span key={`${name || 'anon'}-${idx}`}>
         {idx > 0 ? <span className="ggp-match-vs"> vs </span> : null}
@@ -161,7 +178,9 @@ export function MatchesPage() {
   const hostHash = resolveHostHash(host);
   const initialUrl = `${API_CONFIG.databaseUrl}/query/filter,recent,${encodeURIComponent(hostHash)}`;
   const cachedInitial = peekCachedJson<QueryResponse>(initialUrl, 300_000);
-  const playerActivity = usePlayerActivityMap();
+  const playerActivity = usePlayerActivityMap({
+    enabled: isTiltyardHost(hostHash) || hostHash === 'all'
+  });
 
   const [matches, setMatches] = useState<CondensedMatch[]>(() => cachedInitial?.queryMatches ?? []);
   const [cursor, setCursor] = useState<string>(() => cachedInitial?.queryCursor ?? '');
@@ -342,7 +361,7 @@ export function MatchesPage() {
                       ) : null}
                     </div>
                     <div className="ggp-match-mobile-sub">
-                      <span className="ggp-match-mobile-players">{renderPlayersList(m, playerActivity)}</span>
+                      <span className="ggp-match-mobile-players">{renderPlayersList(m, playerActivity, hostHash)}</span>
                       {moveLabel ? <span className="ggp-match-mobile-moves">· {moveLabel}</span> : null}
                     </div>
                   </div>
@@ -352,7 +371,9 @@ export function MatchesPage() {
             {
               key: 'players',
               header: 'Players',
-              render: (m) => <span className="ggp-match-players-cell">{renderPlayersList(m, playerActivity)}</span>
+              render: (m) => (
+                <span className="ggp-match-players-cell">{renderPlayersList(m, playerActivity, hostHash)}</span>
+              )
             },
             {
               key: 'scores',

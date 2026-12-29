@@ -15,6 +15,8 @@ import {
   fetchRecentGameMatches,
   getMatchLifecycleStatus,
   isRealPlayerName,
+  isTiltyardHost,
+  isTiltyardMatch,
   peekCachedJson,
   usePlayerActivityMap,
   type CondensedGameMatch,
@@ -89,10 +91,16 @@ function GameDetailStatsPage({
   const [ratings, setRatings] = useState<OverallGames | null>(() =>
     peekCachedJson<OverallGames>(overallUrl)
   );
+  const isTiltyard = isTiltyardHost(hostHash);
+  const isAllHosts = hostHash === 'all';
   const playerActivity = usePlayerActivityMap(
-    hostHash === '90bd08a7df7b8113a45f1e537c1853c3974006b2' && ratings?.lastPlayed
-      ? { overallLastPlayed: ratings.lastPlayed }
-      : undefined
+    isTiltyard
+      ? ratings?.lastPlayed
+        ? { overallLastPlayed: ratings.lastPlayed }
+        : undefined
+      : isAllHosts
+        ? undefined
+        : { enabled: false }
   );
   const [roleNames, setRoleNames] = useState<string[] | undefined>(undefined);
   const [loadingStats, setLoadingStats] = useState(true);
@@ -194,7 +202,13 @@ function GameDetailStatsPage({
         isRowHeader: true,
         sortValue: (r) => r.playerName,
         render: (r) => {
-          const entry = isRealPlayerName(r.playerName) ? playerActivity.getEntry(r.playerName) : null;
+          const entry = !isRealPlayerName(r.playerName)
+            ? null
+            : isTiltyard
+              ? playerActivity.getEntry(r.playerName)
+              : isAllHosts
+                ? playerActivity.getTiltyardEntry(r.playerName)
+                : null;
           return (
             <Link
               className="ggp-player-inline"
@@ -432,7 +446,13 @@ function GameDetailStatsPage({
                         {players.map((p, idx) => {
                           const label = p?.trim() || 'Anonymous';
                           const g = m.isCompleted && typeof goals[idx] === 'number' ? ` (${goals[idx]})` : '';
-                          const entry = isRealPlayerName(label) ? playerActivity.getEntry(label) : null;
+                          const showDots = isTiltyard || (isAllHosts && isTiltyardMatch(m));
+                          const entry =
+                            showDots && isRealPlayerName(label)
+                              ? isAllHosts
+                                ? playerActivity.getTiltyardEntry(label)
+                                : playerActivity.getEntry(label)
+                              : null;
                           return (
                             <span key={`${idx}-${label}`}>
                               {idx > 0 ? ' vs ' : null}

@@ -14,15 +14,18 @@ import {
   getMatchLastActivityMs,
   getMatchLifecycleStatus,
   isRealPlayerName,
+  isTiltyardHost,
+  isTiltyardMatch,
   renderGameState,
   usePlayerActivityMap
 } from '@ggp/ui';
-import { API_CONFIG, formatGameKey, parseGameRepoPath, resolveHostLabel } from '../config.js';
+import { API_CONFIG, formatGameKey, parseGameRepoPath, resolveHostHash, resolveHostLabel } from '../config.js';
 import { ViewerSubnav } from './MatchesPage.js';
 
 interface FullMatchJson {
   matchId?: string;
   gameMetaURL?: string;
+  hashedMatchHostPK?: string;
   playerNamesFromHost?: string[];
   gameRoleNames?: string[];
   goalValues?: number[];
@@ -75,7 +78,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 export function MatchDetailPage() {
   const { host = 'tiltyard', matchId = '' } = useParams();
-  const playerActivity = usePlayerActivityMap();
+  const hostHash = resolveHostHash(host);
+  const isTiltyard = isTiltyardHost(hostHash);
+  const isAllHosts = hostHash === 'all';
+  const playerActivity = usePlayerActivityMap({ enabled: isTiltyard || isAllHosts });
   const [resolvedKey, setResolvedKey] = useState<string>(matchId);
   const [match, setMatch] = useState<FullMatchJson | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -576,7 +582,12 @@ export function MatchDetailPage() {
               const role = resolvedRoles[idx]?.trim();
               const score = match.goalValues?.[idx];
               const canLink = Boolean(rawName && rawName.trim() && name.toLowerCase() !== 'human');
-              const entry = isRealPlayerName(name) ? playerActivity.getEntry(name) : null;
+              const showPlayerDots = isTiltyard || (isAllHosts && isTiltyardMatch(match));
+              const entry = showPlayerDots && isRealPlayerName(name)
+                ? isAllHosts
+                  ? playerActivity.getTiltyardEntry(name)
+                  : playerActivity.getEntry(name)
+                : null;
               return (
                 <span key={`${name}-${idx}`} className="ggp-badge ggp-match-player-pill">
                   {entry ? (
