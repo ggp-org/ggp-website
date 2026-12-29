@@ -3,10 +3,14 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertBanner,
   DataTable,
+  PlayerStatusDot,
   StatusBadge,
   cachedFetchJson,
   extractMatchKeyFromUrl,
-  peekCachedJson
+  isRealPlayerName,
+  peekCachedJson,
+  usePlayerActivityMap,
+  type PlayerActivityLookup
 } from '@ggp/ui';
 import { API_CONFIG, KNOWN_HOSTS, formatGameKey, resolveHostHash, resolveHostLabel } from '../config.js';
 
@@ -124,7 +128,7 @@ function getWinnerIndices(match: CondensedMatch): Set<number> {
   return winners;
 }
 
-export function renderPlayersList(match: CondensedMatch) {
+export function renderPlayersList(match: CondensedMatch, playerActivity?: PlayerActivityLookup) {
   const names = match.playerNamesFromHost ?? [];
   if (names.length === 0) return '—';
   const cleanNames = names.map((n) => (n ?? '').replace(/\uFFFD+/g, '').trim());
@@ -132,9 +136,11 @@ export function renderPlayersList(match: CondensedMatch) {
   const winners = getWinnerIndices(match);
   return cleanNames.map((name, idx) => {
     const isWinner = winners.has(idx);
+    const entry = playerActivity && isRealPlayerName(name) ? playerActivity.getEntry(name) : null;
     return (
       <span key={`${name || 'anon'}-${idx}`}>
         {idx > 0 ? <span className="ggp-match-vs"> vs </span> : null}
+        {entry ? <PlayerStatusDot status={entry.status} lastActiveAt={entry.lastActiveAt} size="sm" /> : null}
         <span className={isWinner ? 'ggp-match-winner' : undefined}>{name || 'Anonymous'}</span>
       </span>
     );
@@ -152,6 +158,7 @@ export function MatchesPage() {
   const hostHash = resolveHostHash(host);
   const initialUrl = `${API_CONFIG.databaseUrl}/query/filter,recent,${encodeURIComponent(hostHash)}`;
   const cachedInitial = peekCachedJson<QueryResponse>(initialUrl, 300_000);
+  const playerActivity = usePlayerActivityMap();
 
   const [matches, setMatches] = useState<CondensedMatch[]>(() => cachedInitial?.queryMatches ?? []);
   const [cursor, setCursor] = useState<string>(() => cachedInitial?.queryCursor ?? '');
@@ -328,7 +335,7 @@ export function MatchesPage() {
                       ) : null}
                     </div>
                     <div className="ggp-match-mobile-sub">
-                      <span className="ggp-match-mobile-players">{renderPlayersList(m)}</span>
+                      <span className="ggp-match-mobile-players">{renderPlayersList(m, playerActivity)}</span>
                       {moveLabel ? <span className="ggp-match-mobile-moves">· {moveLabel}</span> : null}
                     </div>
                   </div>
@@ -338,7 +345,7 @@ export function MatchesPage() {
             {
               key: 'players',
               header: 'Players',
-              render: (m) => <span className="ggp-match-players-cell">{renderPlayersList(m)}</span>
+              render: (m) => <span className="ggp-match-players-cell">{renderPlayersList(m, playerActivity)}</span>
             },
             {
               key: 'scores',

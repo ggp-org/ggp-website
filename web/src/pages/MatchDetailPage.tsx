@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   AlertBanner,
+  PlayerStatusDot,
   SandboxedBoardFrame,
   SandboxedLogFrame,
   StatusBadge,
@@ -9,7 +10,9 @@ import {
   cachedFetchText,
   extractMatchKeyFromUrl,
   gdlStateToXml,
-  renderGameState
+  isRealPlayerName,
+  renderGameState,
+  usePlayerActivityMap
 } from '@ggp/ui';
 import { API_CONFIG, formatGameKey, parseGameRepoPath, resolveHostLabel } from '../config.js';
 import { ViewerSubnav } from './MatchesPage.js';
@@ -57,6 +60,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 export function MatchDetailPage() {
   const { host = 'tiltyard', matchId = '' } = useParams();
+  const playerActivity = usePlayerActivityMap();
   const [resolvedKey, setResolvedKey] = useState<string>(matchId);
   const [match, setMatch] = useState<FullMatchJson | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -72,11 +76,35 @@ export function MatchDetailPage() {
   const shortcutsDialogRef = useRef<HTMLDialogElement | null>(null);
   const shortcutsTitleId = useId();
 
-  const loadMatchByKey = useCallback(async (key: string): Promise<FullMatchJson | null> => {
-    const r = await fetch(`${API_CONFIG.matchesUrl}/matches/${encodeURIComponent(key)}/`);
+  const loadMatchByKey = useCallback(async (key: string, bypassCache = false): Promise<FullMatchJson | null> => {
+    const r = await fetch(
+      `${API_CONFIG.matchesUrl}/matches/${encodeURIComponent(key)}/`,
+      bypassCache ? { cache: 'no-store' } : undefined
+    );
     if (r.status === 404) return null;
     if (!r.ok) throw new Error(`Match transcript unavailable (HTTP ${r.status})`);
     return (await r.json()) as FullMatchJson;
+  }, []);
+
+  const maxStepRef = useRef<number>(0);
+  maxStepRef.current = Math.max(0, (match?.states?.length ?? 1) - 1);
+
+  const matchSignatureRef = useRef<string>('');
+  matchSignatureRef.current = match
+    ? `${match.states?.length ?? 0}:${match.moves?.length ?? 0}:${match.isCompleted ? 1 : 0}:${match.isAborted ? 1 : 0}:${match.goalValues?.join(',') ?? ''}`
+    : '';
+
+  const applyFreshMatch = useCallback((fresh: FullMatchJson) => {
+    const nextSig = `${fresh.states?.length ?? 0}:${fresh.moves?.length ?? 0}:${fresh.isCompleted ? 1 : 0}:${fresh.isAborted ? 1 : 0}:${fresh.goalValues?.join(',') ?? ''}`;
+    if (nextSig === matchSignatureRef.current) {
+      return;
+    }
+    const oldMax = maxStepRef.current;
+    const nextMax = Math.max(0, (fresh.states?.length ?? 1) - 1);
+    setMatch(fresh);
+    if (nextMax > oldMax) {
+      setStep((prev) => (prev >= oldMax ? nextMax : prev));
+    }
   }, []);
 
   useEffect(() => {
@@ -104,7 +132,7 @@ export function MatchDetailPage() {
     (async () => {
       try {
         let activeKey = matchId;
-        let data = await loadMatchByKey(activeKey);
+        let data = await loadMatchByKey(activeKey, true);
 
         // Fallback: if URL contained a legacy/human matchId instead of the 40-char hash key, resolve it via search API
         if (!data) {
@@ -118,7 +146,7 @@ export function MatchDetailPage() {
             const fallbackKey = exact ? extractMatchKeyFromUrl(exact.matchURL) : '';
             if (fallbackKey && fallbackKey !== activeKey) {
               activeKey = fallbackKey;
-              data = await loadMatchByKey(activeKey);
+              data = await loadMatchByKey(activeKey, true);
             }
           }
         }
@@ -167,31 +195,50 @@ export function MatchDetailPage() {
     };
   }, [matchId, loadMatchByKey]);
 
-  // Live updates for in-progress matches via database SSE stream
+  // Live updates for in-progress matches via database SSE stream + resilient 3s polling fallback
+  const isOngoing = Boolean(match && !match.isCompleted && !match.isAborted);
   useEffect(() => {
-    if (!match || match.isCompleted || match.isAborted || !resolvedKey) return;
-    if (typeof EventSource === 'undefined') return;
+    if (!isOngoing || !resolvedKey) return;
     let cancelled = false;
-    const es = new EventSource(`${API_CONFIG.databaseUrl}/events/match/${encodeURIComponent(resolvedKey)}`);
-    es.addEventListener('update', () => {
-      loadMatchByKey(resolvedKey)
+    let inFlight = false;
+
+    const pullLatest = () => {
+      if (cancelled || inFlight) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      inFlight = true;
+      loadMatchByKey(resolvedKey, true)
         .then((fresh) => {
           if (!cancelled && fresh) {
-            setMatch(fresh);
-            setStep((prev) => {
-              const oldMax = Math.max(0, (match.states?.length ?? 1) - 1);
-              const nextMax = Math.max(0, (fresh.states?.length ?? 1) - 1);
-              return prev >= oldMax ? nextMax : prev;
-            });
+            applyFreshMatch(fresh);
           }
         })
-        .catch(() => {});
-    });
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false;
+        });
+    };
+
+    let es: EventSource | null = null;
+    if (typeof EventSource !== 'undefined') {
+      es = new EventSource(`${API_CONFIG.databaseUrl}/events/match/${encodeURIComponent(resolvedKey)}`);
+      es.addEventListener('update', pullLatest);
+    }
+
+    const pollTimer = window.setInterval(pullLatest, 3000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        pullLatest();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     return () => {
       cancelled = true;
-      es.close();
+      es?.close();
+      window.clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [match, resolvedKey, loadMatchByKey]);
+  }, [isOngoing, resolvedKey, loadMatchByKey, applyFreshMatch]);
 
   useEffect(() => {
     if (!playing || !match?.states?.length) return;
@@ -392,7 +439,7 @@ export function MatchDetailPage() {
   const refreshNow = async () => {
     if (!resolvedKey) return;
     try {
-      const fresh = await loadMatchByKey(resolvedKey);
+      const fresh = await loadMatchByKey(resolvedKey, true);
       if (fresh) {
         setMatch(fresh);
         setStep(Math.max(0, (fresh.states?.length ?? 1) - 1));
@@ -476,8 +523,12 @@ export function MatchDetailPage() {
               const role = match.gameRoleNames?.[idx];
               const score = match.goalValues?.[idx];
               const canLink = Boolean(rawName && rawName.trim() && name.toLowerCase() !== 'human');
+              const entry = isRealPlayerName(name) ? playerActivity.getEntry(name) : null;
               return (
                 <span key={`${name}-${idx}`} className="ggp-badge ggp-match-player-pill">
+                  {entry ? (
+                    <PlayerStatusDot status={entry.status} lastActiveAt={entry.lastActiveAt} size="sm" />
+                  ) : null}
                   {canLink ? (
                     <Link
                       to={`/view/${host}/players/${encodeURIComponent(name)}/`}
@@ -498,10 +549,19 @@ export function MatchDetailPage() {
               {match.startTime ? ` · Started ${new Date(match.startTime).toLocaleString()}` : ''}
             </span>
           </div>
-          {!match.isCompleted && !match.isAborted ? (
-            <button type="button" className="ggp-btn" onClick={() => void refreshNow()}>
-              Refresh
-            </button>
+          {isOngoing ? (
+            <div className="ggp-row" style={{ gap: '0.4rem', alignItems: 'center' }}>
+              {step < maxStep ? (
+                <button type="button" className="ggp-btn" onClick={goLast}>
+                  Jump to latest
+                </button>
+              ) : (
+                <StatusBadge tone="success" label="Auto-updating" />
+              )}
+              <button type="button" className="ggp-btn" onClick={() => void refreshNow()}>
+                Refresh
+              </button>
+            </div>
           ) : null}
         </section>
       ) : null}

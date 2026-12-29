@@ -5,6 +5,7 @@ import {
   DataTable,
   InfoTooltip,
   MetricCard,
+  PlayerStatusDot,
   StatusBadge,
   aggregatePlayerLeaderboard,
   aggregateRoleStats,
@@ -12,7 +13,9 @@ import {
   extractMatchKeyFromUrl,
   fetchGameStatistics,
   fetchRecentGameMatches,
+  isRealPlayerName,
   peekCachedJson,
+  usePlayerActivityMap,
   type CondensedGameMatch,
   type DataTableColumn,
   type GamePlayerStatRow,
@@ -30,6 +33,7 @@ import { HostSelector, ViewerSubnav, formatMatchTime, shortMatchId } from './Mat
 
 interface OverallGames extends OverallRatingsMap {
   observedGames?: string[];
+  lastPlayed?: Record<string, number>;
 }
 
 function formatDate(timestamp?: number): string {
@@ -78,8 +82,13 @@ function GameDetailStatsPage({
 
   const [stats, setStats] = useState<GameStatisticsJson | null>(null);
   const [matches, setMatches] = useState<CondensedGameMatch[]>([]);
-  const [ratings, setRatings] = useState<OverallRatingsMap | null>(() =>
+  const [ratings, setRatings] = useState<OverallGames | null>(() =>
     peekCachedJson<OverallGames>(overallUrl)
+  );
+  const playerActivity = usePlayerActivityMap(
+    hostHash === '90bd08a7df7b8113a45f1e537c1853c3974006b2' && ratings?.lastPlayed
+      ? { overallLastPlayed: ratings.lastPlayed }
+      : undefined
   );
   const [roleNames, setRoleNames] = useState<string[] | undefined>(undefined);
   const [loadingStats, setLoadingStats] = useState(true);
@@ -180,11 +189,20 @@ function GameDetailStatsPage({
         header: 'Player',
         isRowHeader: true,
         sortValue: (r) => r.playerName,
-        render: (r) => (
-          <Link to={`/view/${host}/players/${encodeURIComponent(r.playerName)}/`}>
-            {r.playerName}
-          </Link>
-        )
+        render: (r) => {
+          const entry = isRealPlayerName(r.playerName) ? playerActivity.getEntry(r.playerName) : null;
+          return (
+            <Link
+              className="ggp-player-inline"
+              to={`/view/${host}/players/${encodeURIComponent(r.playerName)}/`}
+            >
+              {entry ? (
+                <PlayerStatusDot status={entry.status} lastActiveAt={entry.lastActiveAt} size="sm" />
+              ) : null}
+              <span>{r.playerName}</span>
+            </Link>
+          );
+        }
       },
       {
         key: 'avgScore',
@@ -231,7 +249,7 @@ function GameDetailStatsPage({
       render: (r) => (r.elo !== null ? Math.round(r.elo).toLocaleString() : '—')
     });
     return cols;
-  }, [host, roleStats]);
+  }, [host, roleStats, playerActivity]);
 
   const gamePageUrl = `${API_CONFIG.repositoryUrl}/?repo=${encodeURIComponent(repo)}&game=${encodeURIComponent(gameKey)}`;
 
@@ -403,15 +421,27 @@ function GameDetailStatsPage({
                   const players = m.playerNamesFromHost ?? [];
                   const goals = m.goalValues ?? [];
                   const matchup =
-                    players.length === 0
-                      ? 'Unnamed players'
-                      : players
-                          .map((p, idx) => {
-                            const label = p?.trim() || 'Anonymous';
-                            const g = m.isCompleted && typeof goals[idx] === 'number' ? ` (${goals[idx]})` : '';
-                            return `${label}${g}`;
-                          })
-                          .join(' vs ');
+                    players.length === 0 ? (
+                      'Unnamed players'
+                    ) : (
+                      <>
+                        {players.map((p, idx) => {
+                          const label = p?.trim() || 'Anonymous';
+                          const g = m.isCompleted && typeof goals[idx] === 'number' ? ` (${goals[idx]})` : '';
+                          const entry = isRealPlayerName(label) ? playerActivity.getEntry(label) : null;
+                          return (
+                            <span key={`${idx}-${label}`}>
+                              {idx > 0 ? ' vs ' : null}
+                              {entry ? (
+                                <PlayerStatusDot status={entry.status} lastActiveAt={entry.lastActiveAt} size="sm" />
+                              ) : null}
+                              {label}
+                              {g}
+                            </span>
+                          );
+                        })}
+                      </>
+                    );
                   const statusTag = m.isAborted
                     ? { cls: 'is-aborted', label: 'Aborted' }
                     : !m.isCompleted

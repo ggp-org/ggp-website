@@ -76,6 +76,26 @@ export {
 } from './sandbox/SandboxedBoardFrame.js';
 export { SandboxedLogFrame, type SandboxedLogFrameProps } from './sandbox/SandboxedLogFrame.js';
 export {
+  PlayerStatusDot,
+  PlayerActivityLegend,
+  describePlayerActivity,
+  type PlayerStatusDotProps,
+  type PlayerActivityLegendProps
+} from './components/PlayerStatusDot.js';
+export {
+  usePlayerActivityMap,
+  computePlayerActivityEntry,
+  computePlayerActivityStatus,
+  extractRecentMatchPlayerTimestamps,
+  isRealPlayerName,
+  PLAYER_RECENT_WINDOW_MS,
+  type PlayerActivityStatus,
+  type PlayerActivityEntry,
+  type PlayerActivityLookup,
+  type TiltyardPlayerActivityInput,
+  type UsePlayerActivityMapOptions
+} from './players/playerActivity.js';
+export {
   cachedFetchJson,
   cachedFetchText,
   peekCachedJson,

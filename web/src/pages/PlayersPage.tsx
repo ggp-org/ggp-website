@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertBanner, DataTable, MetricCard, cachedFetchJson, peekCachedJson } from '@ggp/ui';
+import {
+  AlertBanner,
+  DataTable,
+  MetricCard,
+  PlayerActivityLegend,
+  PlayerStatusDot,
+  cachedFetchJson,
+  isRealPlayerName,
+  peekCachedJson,
+  usePlayerActivityMap
+} from '@ggp/ui';
 import { RatingChart } from '../components/RatingChart.js';
 import {
   API_CONFIG,
@@ -16,6 +26,7 @@ interface OverallStats {
   eloRank?: Record<string, number>;
   agonScaledSkill?: Record<string, number>;
   averageScore?: Record<string, [number, number]>;
+  lastPlayed?: Record<string, number>;
   observedPlayers?: string[];
 }
 
@@ -88,6 +99,11 @@ export function PlayersPage() {
   const [overall, setOverall] = useState<OverallStats | null>(() => peekCachedJson<OverallStats>(overallUrl));
   const [detail, setDetail] = useState<PlayerDetailStats | null>(() =>
     detailUrl ? peekCachedJson<PlayerDetailStats>(detailUrl) : null
+  );
+  const playerActivity = usePlayerActivityMap(
+    hostHash === '90bd08a7df7b8113a45f1e537c1853c3974006b2' && overall?.lastPlayed
+      ? { overallLastPlayed: overall.lastPlayed }
+      : undefined
   );
   const [loading, setLoading] = useState<boolean>(() =>
     !(playerName ? detailUrl && peekCachedJson(detailUrl) : peekCachedJson(overallUrl))
@@ -253,12 +269,16 @@ export function PlayersPage() {
       typeof detail?.lastPlayed === 'number' && Number.isFinite(detail.lastPlayed) && detail.lastPlayed > 0
         ? new Date(detail.lastPlayed).toLocaleDateString()
         : null;
+    const detailActivity = isRealPlayerName(playerName) ? playerActivity.getEntry(playerName) : null;
 
     return (
       <div className="ggp-stack ggp-viewer-page">
         <div className="ggp-viewer-head">
           <div className="ggp-viewer-title-wrap">
             <h1>
+              {detailActivity ? (
+                <PlayerStatusDot status={detailActivity.status} lastActiveAt={detailActivity.lastActiveAt} />
+              ) : null}
               {playerName}
               <span className="ggp-viewer-host-prefix"> — {resolveHostLabel(host)}</span>
             </h1>
@@ -384,14 +404,20 @@ export function PlayersPage() {
                         header: 'Opponent',
                         isRowHeader: true,
                         sortValue: (r) => r.opponent,
-                        render: (r) => (
-                          <Link
-                            className="ggp-match-game-link"
-                            to={`/view/${host}/players/${encodeURIComponent(r.opponent)}/`}
-                          >
-                            {r.opponent}
-                          </Link>
-                        )
+                        render: (r) => {
+                          const entry = isRealPlayerName(r.opponent) ? playerActivity.getEntry(r.opponent) : null;
+                          return (
+                            <Link
+                              className="ggp-match-game-link ggp-player-inline"
+                              to={`/view/${host}/players/${encodeURIComponent(r.opponent)}/`}
+                            >
+                              {entry ? (
+                                <PlayerStatusDot status={entry.status} lastActiveAt={entry.lastActiveAt} size="sm" />
+                              ) : null}
+                              <span>{r.opponent}</span>
+                            </Link>
+                          );
+                        }
                       },
                       {
                         key: 'avgScore',
@@ -463,6 +489,7 @@ export function PlayersPage() {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
+        <PlayerActivityLegend />
         <span className="ggp-viewer-count">
           {filtered.length.toLocaleString()} {filtered.length === 1 ? 'player' : 'players'}
         </span>
@@ -513,13 +540,17 @@ export function PlayersPage() {
                 const metaParts: string[] = [];
                 if (r.matches !== null) metaParts.push(`${r.matches.toLocaleString()} ${r.matches === 1 ? 'match' : 'matches'}`);
                 if (r.avgScore !== null) metaParts.push(`${r.avgScore.toFixed(1)} avg`);
+                const entry = isRealPlayerName(r.name) ? playerActivity.getEntry(r.name) : null;
                 return (
                   <div className="ggp-match-primary">
                     <Link
-                      className="ggp-match-game-link"
+                      className="ggp-match-game-link ggp-player-inline"
                       to={`/view/${host}/players/${encodeURIComponent(r.name)}/`}
                     >
-                      {r.name}
+                      {entry ? (
+                        <PlayerStatusDot status={entry.status} lastActiveAt={entry.lastActiveAt} />
+                      ) : null}
+                      <span>{r.name}</span>
                     </Link>
                     {metaParts.length > 0 ? (
                       <span className="ggp-player-mobile-sub">{metaParts.join(' · ')}</span>

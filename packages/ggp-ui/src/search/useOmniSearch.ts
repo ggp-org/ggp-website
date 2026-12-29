@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { cachedFetchJson } from '../cache/cachedFetch.js';
+import {
+  computePlayerActivityEntry,
+  extractRecentMatchPlayerTimestamps,
+  type PlayerActivityStatus,
+  type TiltyardPlayerActivityInput
+} from '../players/playerActivity.js';
 import { SITE_PAGES } from './siteIndex.js';
 
 export type SearchCategory = 'rulesets' | 'matches' | 'players' | 'tournaments' | 'docs';
@@ -11,6 +17,8 @@ export interface OmniSearchItem {
   subtitle: string;
   badge?: string;
   href: string;
+  activityStatus?: PlayerActivityStatus;
+  lastActiveAt?: number | null;
 }
 
 export interface OmniSearchGroups {
@@ -49,6 +57,8 @@ interface CachedPlayer {
   agon?: number;
   matches?: number;
   isActive: boolean;
+  activityStatus: PlayerActivityStatus;
+  lastActiveAt?: number | null;
   isRegisteredForTourney: boolean;
   searchText: string;
 }
@@ -84,9 +94,7 @@ interface RawMatchSummary {
   createdAt?: string;
 }
 
-interface RawTiltyardPlayer {
-  name?: string;
-  isEnabled?: boolean;
+interface RawTiltyardPlayer extends TiltyardPlayerActivityInput {
   isRegisteredForTourney?: boolean;
 }
 
@@ -512,6 +520,12 @@ function loadGlobalIndex(): Promise<LoadedGlobalIndex> {
     rulesets.sort((a, b) => a.gameName.localeCompare(b.gameName));
 
     // Merge players from Tiltyard registry (active/inactive) + overall stats (Elo, Agon, match counts)
+    const nowForPlayers = Date.now();
+    const recentPlayerTs = extractRecentMatchPlayerTimestamps([
+      ...(recentRaw?.queryMatches ?? []),
+      ...(tiltyardRequestedRaw?.queryMatches ?? [])
+    ]);
+    const tiltyardByName = new Map<string, RawTiltyardPlayer>();
     const playerMap = new Map<string, CachedPlayer>();
     const ensurePlayer = (name: string): CachedPlayer => {
       let existing = playerMap.get(name);
@@ -519,6 +533,8 @@ function loadGlobalIndex(): Promise<LoadedGlobalIndex> {
         existing = {
           name,
           isActive: false,
+          activityStatus: 'inactive',
+          lastActiveAt: null,
           isRegisteredForTourney: false,
           searchText: name.toLowerCase()
         };
@@ -531,8 +547,8 @@ function loadGlobalIndex(): Promise<LoadedGlobalIndex> {
       for (const [rawKey, p] of Object.entries(tiltyardPlayersRaw)) {
         const name = p?.name?.trim() || rawKey;
         if (!name) continue;
+        tiltyardByName.set(name, { ...p, name });
         const entry = ensurePlayer(name);
-        if (p?.isEnabled) entry.isActive = true;
         if (p?.isRegisteredForTourney) entry.isRegisteredForTourney = true;
       }
     }
@@ -571,10 +587,23 @@ function loadGlobalIndex(): Promise<LoadedGlobalIndex> {
           const bestCount = Math.max(...countCandidates);
           entry.matches = Math.max(entry.matches ?? 0, bestCount);
         }
+        const rawLastPlayed = stats.lastPlayed?.[name];
+        if (typeof rawLastPlayed === 'number' && Number.isFinite(rawLastPlayed) && rawLastPlayed > (entry.lastActiveAt ?? 0)) {
+          entry.lastActiveAt = rawLastPlayed;
+        }
       }
     };
     ingestStats(tiltyardStats);
     ingestStats(allStats);
+
+    for (const entry of playerMap.values()) {
+      const ty = tiltyardByName.get(entry.name) ?? null;
+      const dbTs = Math.max(entry.lastActiveAt ?? 0, recentPlayerTs[entry.name] ?? 0);
+      const computed = computePlayerActivityEntry(ty, dbTs > 0 ? dbTs : null, nowForPlayers);
+      entry.activityStatus = computed.status;
+      entry.lastActiveAt = computed.lastActiveAt;
+      entry.isActive = computed.status === 'active';
+    }
 
     const players = Array.from(playerMap.values()).sort(
       (a, b) => computePlayerBoost(b) - computePlayerBoost(a) || a.name.localeCompare(b.name)
@@ -731,7 +760,9 @@ export function useOmniSearch({ open, query }: { open: boolean; query: string })
           title: p.name,
           subtitle: parts.length > 0 ? parts.join(' · ') : 'Registered player',
           badge: p.isActive ? 'Active' : 'Player',
-          href: `https://www.ggp.org/view/tiltyard/players/${encodeURIComponent(p.name)}/`
+          href: `https://www.ggp.org/view/tiltyard/players/${encodeURIComponent(p.name)}/`,
+          activityStatus: p.activityStatus,
+          lastActiveAt: p.lastActiveAt
         };
         return { item, score: baseScore + boost };
       })

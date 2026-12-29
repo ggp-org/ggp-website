@@ -5,6 +5,7 @@ import {
   type OmniSearchItem,
   type SearchCategory
 } from '../search/useOmniSearch.js';
+import { PlayerStatusDot } from './PlayerStatusDot.js';
 
 export interface OmniSearchBarProps {
   variant?: 'header' | 'hero';
@@ -295,7 +296,16 @@ export function OmniSearchBar({
                       }}
                     >
                       <span className="ggp-omni-item-main">
-                        <span className="ggp-omni-item-title">{item.title}</span>
+                        <span className="ggp-omni-item-title">
+                          {item.category === 'players' && item.activityStatus ? (
+                            <PlayerStatusDot
+                              status={item.activityStatus}
+                              lastActiveAt={item.lastActiveAt}
+                              size="sm"
+                            />
+                          ) : null}
+                          {item.title}
+                        </span>
                         <span className="ggp-omni-item-sub">{item.subtitle}</span>
                       </span>
                       {item.badge && <span className="ggp-omni-tag">{item.badge}</span>}

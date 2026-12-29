@@ -336,4 +336,71 @@ describe('ggp-website SPA', () => {
     const subnav = await screen.findByRole('navigation', { name: 'Viewer sections' });
     expect(within(subnav).getByRole('link', { name: 'Games' })).toHaveClass('active');
   });
+
+  it('automatically updates ongoing MatchDetailPage to the latest state when new moves arrive', async () => {
+    const sseListeners: Record<string, Array<() => void>> = {};
+    const mockEventSourceUrls: string[] = [];
+    class MockEventSource {
+      url: string;
+      constructor(url: string) {
+        this.url = url;
+        mockEventSourceUrls.push(url);
+      }
+      addEventListener(type: string, cb: () => void) {
+        (sseListeners[type] ??= []).push(cb);
+      }
+      close() {}
+    }
+    vi.stubGlobal('EventSource', MockEventSource);
+
+    let fetchCount = 0;
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('matches.ggp.org/matches/livekey123/')) {
+        fetchCount++;
+        const updated = fetchCount >= 2;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            matchId: 'tiltyard.hex.live123',
+            gameMetaURL: 'https://games.ggp.org/base/games/hex/v0/',
+            playerNamesFromHost: ['Webplayer-0', 'Webplayer-1'],
+            gameRoleNames: ['red', 'black'],
+            isCompleted: false,
+            isAborted: false,
+            states: updated
+              ? ['( ( cell 1 1 b ) )', '( ( cell 1 1 r ) )', '( ( cell 1 1 r ) ( cell 2 2 b ) )']
+              : ['( ( cell 1 1 b ) )', '( ( cell 1 1 r ) )'],
+            moves: updated
+              ? [['( place 1 1 )', 'noop'], ['noop', '( place 2 2 )']]
+              : [['( place 1 1 )', 'noop']]
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    try {
+      render(
+        <MemoryRouter initialEntries={['/view/tiltyard/matches/livekey123/']}>
+          <App />
+        </MemoryRouter>
+      );
+
+      await waitFor(() => expect(screen.getByText('Step 1 / 1')).toBeInTheDocument());
+      expect(screen.getByText('Auto-updating')).toBeInTheDocument();
+      expect(mockEventSourceUrls.some((u) => u.endsWith('/events/match/livekey123'))).toBe(true);
+
+      // Simulate an SSE update arriving with a new move -> page auto-advances to Step 2 / 2
+      for (const cb of sseListeners.update ?? []) {
+        cb();
+      }
+
+      await waitFor(() => expect(screen.getByText('Step 2 / 2')).toBeInTheDocument());
+      expect(screen.getByText('( place 2 2 )')).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
