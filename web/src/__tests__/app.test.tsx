@@ -404,31 +404,93 @@ describe('ggp-website SPA', () => {
     }
   });
 
-  it('renders LivePage with real game names from filterActive without falling back to Active Match', async () => {
+  it('removes Live tab from ViewerSubnav and redirects /view/:host/live/ to /view/:host/matches/', async () => {
     const now = Date.now();
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('/query/filterActive,recent,')) {
+      if (url.includes('/query/filter,recent,')) {
         return {
           ok: true,
           status: 200,
           json: async () => ({
+            queryCursor: '',
             queryMatches: [
               {
                 matchURL: 'https://matches.ggp.org/matches/cd8d3bab9672d11eb3396401abdd3e2dc68e8b4e/',
                 matchId: 'tiltyard.hexPie.1',
                 gameMetaURL: 'https://games.ggp.org/base/games/hexPie/v0/',
                 playerNamesFromHost: ['Webplayer-2', 'Webplayer-1'],
-                moveCount: 62,
+                isCompleted: false,
+                isAborted: false,
+                moveCount: 12,
                 startTime: now - 60_000
+              }
+            ]
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    try {
+      const { container } = render(
+        <MemoryRouter initialEntries={['/view/tiltyard/live/']}>
+          <App />
+        </MemoryRouter>
+      );
+
+      await waitFor(() => expect(screen.getByText('Hex Pie')).toBeInTheDocument());
+      const subnavLinks = Array.from(container.querySelectorAll('.ggp-subnav a')).map((a) => a.textContent?.trim());
+      expect(subnavLinks).toEqual(['Matches', 'Players', 'Games', 'Reports']);
+      expect(screen.queryByRole('link', { name: 'Live' })).not.toBeInTheDocument();
+      expect(screen.getByText('1 live')).toBeInTheDocument();
+      expect(container.querySelector('tbody .ggp-badge-info')?.textContent).toBe('Live');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('pins live matches above newer completed matches and transitions live -> completed via SSE', async () => {
+    const now = Date.now();
+    const listeners: Record<string, Array<(ev: MessageEvent<string>) => void>> = {};
+    class MockEventSource {
+      constructor(public url: string) {}
+      addEventListener(type: string, cb: (ev: MessageEvent<string>) => void) {
+        (listeners[type] ??= []).push(cb);
+      }
+      close() {}
+    }
+
+    vi.stubGlobal('EventSource', MockEventSource);
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/query/filter,recent,')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            queryCursor: '',
+            queryMatches: [
+              {
+                matchURL: 'https://matches.ggp.org/matches/newer-done/',
+                matchId: 'tiltyard.connectFour.done',
+                gameMetaURL: 'https://games.ggp.org/base/games/connectFour/v0/',
+                playerNamesFromHost: ['Webplayer-0', 'Webplayer-1'],
+                isCompleted: true,
+                isAborted: false,
+                goalValues: [100, 0],
+                moveCount: 18,
+                startTime: now - 30_000
               },
               {
-                matchURL: 'https://matches.ggp.org/matches/fa54c96d9ab87b02636160d0908185a5fa3b731b/',
-                matchId: 'tiltyard.reversi.2',
+                matchURL: 'https://matches.ggp.org/matches/older-live/',
+                matchId: 'tiltyard.reversi.live',
                 gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
-                playerNamesFromHost: ['Webplayer-3', 'Webplayer-2'],
-                moveCount: 54,
-                startTime: now - 120_000
+                playerNamesFromHost: ['Webplayer-2', 'Webplayer-3'],
+                isCompleted: false,
+                isAborted: false,
+                moveCount: 4,
+                startTime: now - 180_000
               }
             ]
           })
@@ -437,99 +499,141 @@ describe('ggp-website SPA', () => {
       return { ok: false, status: 404, json: async () => ({}) };
     }));
 
-    render(
-      <MemoryRouter initialEntries={['/view/tiltyard/live/']}>
-        <App />
-      </MemoryRouter>
-    );
+    try {
+      const { act } = await import('@testing-library/react');
+      const { container } = render(
+        <MemoryRouter initialEntries={['/view/tiltyard/matches/']}>
+          <App />
+        </MemoryRouter>
+      );
 
-    await waitFor(() => expect(screen.getByText('Hex Pie')).toBeInTheDocument());
-    expect(screen.getByText('Reversi')).toBeInTheDocument();
-    expect(screen.queryByText('Active Match')).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.getByText('Reversi')).toBeInTheDocument());
+      const rowsInitial = Array.from(container.querySelectorAll('tbody tr'));
+      expect(rowsInitial[0]?.textContent).toContain('Reversi');
+      expect(rowsInitial[0]?.querySelector('.ggp-badge-info')?.textContent).toBe('Live');
+      expect(rowsInitial[0]?.querySelector('.ggp-match-mobile-pill.is-progress')?.textContent).toBe('Live');
+      expect(rowsInitial[1]?.textContent).toContain('Connect Four');
+
+      // Move arrives via SSE
+      act(() => {
+        for (const cb of listeners.update ?? []) {
+          cb({
+            data: JSON.stringify({
+              matchURL: 'https://matches.ggp.org/matches/older-live/',
+              matchId: 'tiltyard.reversi.live',
+              gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
+              playerNamesFromHost: ['Webplayer-2', 'Webplayer-3'],
+              isCompleted: false,
+              isAborted: false,
+              moveCount: 14,
+              startTime: now - 180_000
+            })
+          } as MessageEvent<string>);
+        }
+      });
+
+      await waitFor(() => expect(container.querySelector('tbody tr')?.textContent).toContain('14'));
+
+      // Match finishes via SSE and settles below newer completed match
+      act(() => {
+        for (const cb of listeners.update ?? []) {
+          cb({
+            data: JSON.stringify({
+              matchURL: 'https://matches.ggp.org/matches/older-live/',
+              matchId: 'tiltyard.reversi.live',
+              gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
+              playerNamesFromHost: ['Webplayer-2', 'Webplayer-3'],
+              isCompleted: true,
+              isAborted: false,
+              goalValues: [0, 100],
+              moveCount: 60,
+              startTime: now - 180_000
+            })
+          } as MessageEvent<string>);
+        }
+      });
+
+      await waitFor(() => expect(screen.getByText('Auto-updating')).toBeInTheDocument());
+      const rowsAfter = Array.from(container.querySelectorAll('tbody tr'));
+      expect(rowsAfter[0]?.textContent).toContain('Connect Four');
+      expect(rowsAfter[1]?.textContent).toContain('Reversi');
+      expect(rowsAfter[1]?.querySelector('.ggp-badge-success')?.textContent).toContain('Completed');
+      expect(rowsAfter[1]?.textContent).toContain('0 / 100');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
-  it('hides abandoned matches on LivePage and shows a friendly empty state when none are ongoing', async () => {
-    const stale = Date.now() - 4 * 60 * 60 * 1000;
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('/query/filterActive,recent,')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            queryMatches: [
-              {
-                matchURL: 'https://matches.ggp.org/matches/cd8d3bab9672d11eb3396401abdd3e2dc68e8b4e/',
-                matchId: 'tiltyard.hexPie.1',
-                gameMetaURL: 'https://games.ggp.org/base/games/hexPie/v0/',
-                playerNamesFromHost: ['Webplayer-2', 'Webplayer-1'],
-                moveCount: 62,
-                startTime: stale
-              }
-            ]
-          })
-        };
-      }
-      return { ok: false, status: 404, json: async () => ({}) };
-    }));
-
-    render(
-      <MemoryRouter initialEntries={['/view/tiltyard/live/']}>
-        <App />
-      </MemoryRouter>
-    );
-
-    await waitFor(() => expect(screen.getByText('No ongoing matches right now')).toBeInTheDocument());
-    expect(screen.queryByText('Hex Pie')).not.toBeInTheDocument();
-    expect(screen.queryByText('Abandoned')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Play a match/i })).toBeInTheDocument();
-  });
-
-  it('hydrates missing game names from matches.ggp.org when falling back to filterActiveSet', async () => {
+  it('polls database with cache no-store to update live matches and transition them to completed', async () => {
     const now = Date.now();
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+    let isDone = false;
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('/query/filterActive,recent,')) {
-        return { ok: false, status: 404, json: async () => ({}) };
-      }
-      if (url.includes('/query/filterActiveSet,recent,')) {
+      if (url.includes('/query/filter,recent,')) {
         return {
           ok: true,
           status: 200,
           json: async () => ({
+            queryCursor: '',
             queryMatches: [
-              'https://matches.ggp.org/matches/fa54c96d9ab87b02636160d0908185a5fa3b731b/'
+              !isDone
+                ? {
+                    matchURL: 'https://matches.ggp.org/matches/poll-live/',
+                    matchId: 'tiltyard.hex.poll',
+                    gameMetaURL: 'https://games.ggp.org/base/games/hex/v0/',
+                    playerNamesFromHost: ['Webplayer-0', 'Webplayer-3'],
+                    isCompleted: false,
+                    isAborted: false,
+                    moveCount: 7,
+                    startTime: now - 60_000
+                  }
+                : {
+                    matchURL: 'https://matches.ggp.org/matches/poll-live/',
+                    matchId: 'tiltyard.hex.poll',
+                    gameMetaURL: 'https://games.ggp.org/base/games/hex/v0/',
+                    playerNamesFromHost: ['Webplayer-0', 'Webplayer-3'],
+                    isCompleted: true,
+                    isAborted: false,
+                    goalValues: [100, 0],
+                    moveCount: 25,
+                    startTime: now - 60_000
+                  }
             ]
           })
         };
       }
-      if (url.includes('/query/filter,recent,')) {
-        return { ok: true, status: 200, json: async () => ({ queryMatches: [] }) };
-      }
-      if (url.includes('matches.ggp.org/matches/fa54c96d9ab87b02636160d0908185a5fa3b731b/')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            matchId: 'tiltyard.reversi.2',
-            gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
-            playerNamesFromHost: ['Webplayer-3', 'Webplayer-2'],
-            moves: [['a', 'b'], ['c', 'd']],
-            startTime: now - 60_000
-          })
-        };
-      }
       return { ok: false, status: 404, json: async () => ({}) };
-    }));
+    });
 
-    render(
-      <MemoryRouter initialEntries={['/view/tiltyard/live/']}>
-        <App />
-      </MemoryRouter>
-    );
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const { act } = await import('@testing-library/react');
+      const { container } = render(
+        <MemoryRouter initialEntries={['/view/tiltyard/matches/']}>
+          <App />
+        </MemoryRouter>
+      );
 
-    await waitFor(() => expect(screen.getByText('Reversi')).toBeInTheDocument());
-    expect(screen.queryByText('Active Match')).not.toBeInTheDocument();
+      await waitFor(() => expect(container.querySelector('tbody .ggp-badge-info')?.textContent).toBe('Live'));
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/query/filter,recent,'),
+        expect.objectContaining({ cache: 'no-store' })
+      );
+
+      isDone = true;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_500);
+      });
+
+      await waitFor(() => expect(container.querySelector('tbody .ggp-badge-success')?.textContent).toContain('Completed'));
+      expect(container.querySelector('tbody tr')?.textContent).toContain('100 / 0');
+      expect(container.querySelector('tbody tr')?.textContent).toContain('25');
+      expect(screen.getByText('Auto-updating')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('sorts PlayersPage active -> away -> inactive by Agon desc, puts Agon before Elo, keeps all-time Agon rank, and toggles Active first', async () => {
@@ -731,7 +835,7 @@ describe('ggp-website SPA', () => {
     const abandonedBadge = listView.container.querySelector('tbody .ggp-badge-neutral');
     const inProgressBadge = listView.container.querySelector('tbody .ggp-badge-info');
     expect(abandonedBadge?.textContent).toBe('Abandoned');
-    expect(inProgressBadge?.textContent).toBe('In progress');
+    expect(inProgressBadge?.textContent).toBe('Live');
     listView.unmount();
 
     const detailView = render(

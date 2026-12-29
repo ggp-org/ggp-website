@@ -27,18 +27,10 @@ export const SITE_PAGES: SitePageEntry[] = [
   {
     id: 'matches-viewer',
     title: 'Match Viewer',
-    description: 'Browse recent and historical matches, scores, and move transcripts.',
+    description: 'Browse live and historical matches, scores, and move transcripts.',
     href: 'https://www.ggp.org/view/tiltyard/matches/',
     category: 'Tool',
-    keywords: ['matches', 'archive', 'history', 'transcripts', 'viewer', 'scores']
-  },
-  {
-    id: 'live-matches',
-    title: 'Live Matches',
-    description: 'Watch active general game-playing matches as moves arrive.',
-    href: 'https://www.ggp.org/view/tiltyard/live/',
-    category: 'Tool',
-    keywords: ['live', 'active', 'ongoing', 'watch', 'stream']
+    keywords: ['matches', 'archive', 'history', 'transcripts', 'viewer', 'scores', 'live', 'active', 'ongoing', 'watch', 'stream']
   },
   {
     id: 'players-rankings',

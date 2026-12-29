@@ -1349,10 +1349,9 @@ dialog.ggp-shortcuts-dialog::backdrop {
   color: var(--ggp-text-muted);
 }
 
-/* Shared compact table base across Matches, Live, Players, Observed Games, Game Detail */
+/* Shared compact table base across Matches, Players, Observed Games, Game Detail */
 :is(
   .ggp-matches-table,
-  .ggp-live-table,
   .ggp-players-table,
   .ggp-observed-games-table,
   .ggp-game-roles-table,
@@ -1365,7 +1364,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
 :is(
   .ggp-matches-table,
-  .ggp-live-table,
   .ggp-players-table,
   .ggp-observed-games-table,
   .ggp-game-roles-table,
@@ -1385,7 +1383,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
 :is(
   .ggp-matches-table,
-  .ggp-live-table,
   .ggp-players-table,
   .ggp-observed-games-table,
   .ggp-game-roles-table,
@@ -1400,7 +1397,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
 :is(
   .ggp-matches-table,
-  .ggp-live-table,
   .ggp-players-table,
   .ggp-observed-games-table,
   .ggp-game-roles-table,
@@ -1412,7 +1408,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
 :is(
   .ggp-matches-table,
-  .ggp-live-table,
   .ggp-players-table,
   .ggp-observed-games-table,
   .ggp-game-roles-table,
@@ -1426,8 +1421,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 .ggp-matches-table .ggp-table :is(th, td):nth-child(4),
 .ggp-matches-table .ggp-table :is(th, td):nth-child(5),
 .ggp-matches-table .ggp-table :is(th, td):nth-child(6),
-.ggp-live-table .ggp-table :is(th, td):nth-child(3),
-.ggp-live-table .ggp-table :is(th, td):nth-child(4),
 .ggp-players-table .ggp-table :is(th, td):not(:nth-child(2)),
 .ggp-observed-games-table .ggp-table :is(th, td):nth-child(3),
 .ggp-game-roles-table .ggp-table :is(th, td):not(:first-child),
@@ -1435,6 +1428,30 @@ dialog.ggp-shortcuts-dialog::backdrop {
 .ggp-game-matches-table .ggp-table :is(th, td):not(:first-child) {
   inline-size: 1%;
   white-space: nowrap;
+}
+
+.ggp-matches-table tbody .ggp-badge-info::before,
+.ggp-viewer-controls .ggp-badge-info::before {
+  content: '';
+  display: inline-block;
+  inline-size: 0.42rem;
+  block-size: 0.42rem;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+  animation: ggp-live-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes ggp-live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ggp-matches-table tbody .ggp-badge-info::before,
+  .ggp-viewer-controls .ggp-badge-info::before {
+    animation: none;
+  }
 }
 
 .ggp-match-players-cell {
@@ -1542,7 +1559,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   :is(
     .ggp-matches-table,
-    .ggp-live-table,
     .ggp-players-table,
     .ggp-observed-games-table,
     .ggp-game-roles-table,
@@ -1554,7 +1570,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   :is(
     .ggp-matches-table,
-    .ggp-live-table,
     .ggp-players-table,
     .ggp-observed-games-table,
     .ggp-game-roles-table,
@@ -1567,7 +1582,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   :is(
     .ggp-matches-table,
-    .ggp-live-table,
     .ggp-players-table,
     .ggp-observed-games-table,
     .ggp-game-roles-table,
@@ -1579,7 +1593,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   :is(
     .ggp-matches-table,
-    .ggp-live-table,
     .ggp-players-table,
     .ggp-observed-games-table,
     .ggp-game-roles-table,
@@ -1591,7 +1604,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   :is(
     .ggp-matches-table,
-    .ggp-live-table,
     .ggp-players-table,
     .ggp-observed-games-table,
     .ggp-game-roles-table,
@@ -1606,7 +1618,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   :is(
     .ggp-matches-table,
-    .ggp-live-table,
     .ggp-players-table,
     .ggp-observed-games-table,
     .ggp-game-roles-table,
@@ -1622,7 +1633,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   :is(
     .ggp-matches-table,
-    .ggp-live-table,
     .ggp-players-table,
     .ggp-observed-games-table,
     .ggp-game-roles-table,
@@ -1636,7 +1646,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   :is(
     .ggp-matches-table,
-    .ggp-live-table,
     .ggp-players-table,
     .ggp-observed-games-table,
     .ggp-game-roles-table,
@@ -1648,7 +1657,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   :is(
     .ggp-matches-table,
-    .ggp-live-table,
     .ggp-players-table,
     .ggp-observed-games-table,
     .ggp-game-roles-table,
@@ -1664,7 +1672,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   :is(
     .ggp-matches-table,
-    .ggp-live-table,
     .ggp-players-table,
     .ggp-observed-games-table,
     .ggp-game-roles-table,
@@ -1677,7 +1684,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   :is(
     .ggp-matches-table,
-    .ggp-live-table,
     .ggp-players-table,
     .ggp-observed-games-table,
     .ggp-game-roles-table,
@@ -1689,7 +1695,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   :is(
     .ggp-matches-table,
-    .ggp-live-table,
     .ggp-players-table,
     .ggp-observed-games-table,
     .ggp-game-roles-table,
@@ -1701,7 +1706,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   :is(
     .ggp-matches-table,
-    .ggp-live-table,
     .ggp-players-table,
     .ggp-observed-games-table,
     .ggp-game-roles-table,
@@ -1722,17 +1726,6 @@ dialog.ggp-shortcuts-dialog::backdrop {
   }
 
   .ggp-matches-table .ggp-table :is(th, td):nth-child(3) {
-    padding-inline-end: 0.55rem;
-  }
-
-  /* Live table: Match | When */
-  .ggp-live-table .ggp-table :is(th, td):nth-child(2),
-  .ggp-live-table .ggp-table :is(th, td):nth-child(3),
-  .ggp-live-table .ggp-table :is(th, td):nth-child(4) {
-    display: none;
-  }
-
-  .ggp-live-table .ggp-table :is(th, td):nth-child(5) {
     padding-inline-end: 0.55rem;
   }
 

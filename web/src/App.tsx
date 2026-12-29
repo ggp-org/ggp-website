@@ -1,11 +1,10 @@
 import { Component, Suspense, lazy, useCallback, type ErrorInfo, type ReactNode } from 'react';
-import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AppShell, type GgpSection } from '@ggp/ui';
 import { HomePage } from './pages/HomePage.js';
 
 const MatchesPage = lazy(() => import('./pages/MatchesPage.js').then((m) => ({ default: m.MatchesPage })));
 const MatchDetailPage = lazy(() => import('./pages/MatchDetailPage.js').then((m) => ({ default: m.MatchDetailPage })));
-const LivePage = lazy(() => import('./pages/LivePage.js').then((m) => ({ default: m.LivePage })));
 const PlayersPage = lazy(() => import('./pages/PlayersPage.js').then((m) => ({ default: m.PlayersPage })));
 const GamesPage = lazy(() => import('./pages/GamesPage.js').then((m) => ({ default: m.GamesPage })));
 const ReportsPage = lazy(() => import('./pages/ReportsPage.js').then((m) => ({ default: m.ReportsPage })));
@@ -113,6 +112,11 @@ class RouteErrorBoundary extends Component<{ children: ReactNode; resetKey: stri
   }
 }
 
+function LiveRedirect() {
+  const { host = 'tiltyard' } = useParams();
+  return <Navigate to={`/view/${encodeURIComponent(host)}/matches/`} replace />;
+}
+
 export function App() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -145,7 +149,7 @@ export function App() {
             <Route path="/view/:host/" element={<MatchesPage />} />
             <Route path="/view/:host/matches/" element={<MatchesPage />} />
             <Route path="/view/:host/matches/:matchId/" element={<MatchDetailPage />} />
-            <Route path="/view/:host/live/" element={<LivePage />} />
+            <Route path="/view/:host/live/" element={<LiveRedirect />} />
             <Route path="/view/:host/players/" element={<PlayersPage />} />
             <Route path="/view/:host/players/:playerName/" element={<PlayersPage />} />
             <Route path="/view/:host/games/" element={<GamesPage />} />

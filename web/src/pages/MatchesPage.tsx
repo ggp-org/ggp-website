@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertBanner,
   DataTable,
   PlayerStatusDot,
   StatusBadge,
-  cachedFetchJson,
   extractMatchKeyFromUrl,
   getMatchLifecycleStatus,
   isRealPlayerName,
@@ -38,14 +37,14 @@ interface QueryResponse {
   queryCursor: string;
 }
 
+const POLL_INTERVAL_MS = 10_000;
+const MAX_SSE_RETAINED = 500;
+
 export function ViewerSubnav({ host, active }: { host: string; active: string }) {
   return (
     <nav className="ggp-subnav" aria-label="Viewer sections">
       <Link className={active === 'matches' ? 'active' : ''} to={`/view/${host}/matches/`}>
         Matches
-      </Link>
-      <Link className={active === 'live' ? 'active' : ''} to={`/view/${host}/live/`}>
-        Live
       </Link>
       <Link className={active === 'players' ? 'active' : ''} to={`/view/${host}/players/`}>
         Players
@@ -173,6 +172,68 @@ export function shortMatchId(matchKey: string): string {
   return clean.length > 7 ? clean.slice(0, 7) : clean;
 }
 
+export function matchRowKey(m: CondensedMatch): string {
+  return extractMatchKeyFromUrl(m.matchURL, m.matchId) || m.matchURL || m.matchId || '';
+}
+
+export function sortMatchesLiveFirst(list: CondensedMatch[]): CondensedMatch[] {
+  const decorated = list.map((match, idx) => ({
+    match,
+    idx,
+    isLive: getMatchLifecycleStatus(match) === 'in_progress' ? 1 : 0,
+    startTime: match.startTime ?? 0
+  }));
+  decorated.sort((a, b) => {
+    if (a.isLive !== b.isLive) return b.isLive - a.isLive;
+    if (a.startTime !== b.startTime) return b.startTime - a.startTime;
+    return a.idx - b.idx;
+  });
+  return decorated.map((d) => d.match);
+}
+
+export function mergeTopPageMatches(
+  freshTop: CondensedMatch[],
+  existing: CondensedMatch[],
+  preserveExtra: boolean
+): CondensedMatch[] {
+  const seen = new Set<string>();
+  const merged: CondensedMatch[] = [];
+  let minFreshStartTime = Number.POSITIVE_INFINITY;
+
+  for (const m of freshTop) {
+    const key = matchRowKey(m);
+    if (key) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    merged.push(m);
+    if (typeof m.startTime === 'number' && m.startTime < minFreshStartTime) {
+      minFreshStartTime = m.startTime;
+    }
+  }
+
+  if (preserveExtra && Number.isFinite(minFreshStartTime)) {
+    for (const m of existing) {
+      const key = matchRowKey(m);
+      if (key && seen.has(key)) continue;
+      if ((m.startTime ?? 0) < minFreshStartTime) {
+        if (key) seen.add(key);
+        merged.push(m);
+      }
+    }
+  }
+
+  return sortMatchesLiveFirst(merged);
+}
+
+export function upsertSingleMatch(prev: CondensedMatch[], updated: CondensedMatch): CondensedMatch[] {
+  const key = matchRowKey(updated);
+  if (!key) return prev;
+  const maxLen = Math.min(Math.max(prev.length, 50), MAX_SSE_RETAINED);
+  const filtered = prev.filter((m) => matchRowKey(m) !== key);
+  return sortMatchesLiveFirst([updated, ...filtered]).slice(0, maxLen);
+}
+
 export function MatchesPage() {
   const { host = 'tiltyard' } = useParams();
   const hostHash = resolveHostHash(host);
@@ -182,13 +243,38 @@ export function MatchesPage() {
     enabled: isTiltyardHost(hostHash) || hostHash === 'all'
   });
 
-  const [matches, setMatches] = useState<CondensedMatch[]>(() => cachedInitial?.queryMatches ?? []);
+  const [matches, setMatches] = useState<CondensedMatch[]>(() =>
+    sortMatchesLiveFirst(cachedInitial?.queryMatches ?? [])
+  );
   const [cursor, setCursor] = useState<string>(() => cachedInitial?.queryCursor ?? '');
   const [loading, setLoading] = useState<boolean>(() => !cachedInitial);
   const [error, setError] = useState<string | null>(null);
-  const [sseConnected, setSseConnected] = useState(false);
   const activeHostRef = useRef(hostHash);
+  const hasLoadedMoreRef = useRef(false);
+  const refreshInFlightRef = useRef(false);
   activeHostRef.current = hostHash;
+
+  const refreshTopPage = useCallback(async () => {
+    const reqHost = activeHostRef.current;
+    if (refreshInFlightRef.current) return;
+    const url = `${API_CONFIG.databaseUrl}/query/filter,recent,${encodeURIComponent(reqHost)}`;
+    refreshInFlightRef.current = true;
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as QueryResponse;
+      if (activeHostRef.current !== reqHost) return;
+      setMatches((prev) => mergeTopPageMatches(data.queryMatches ?? [], prev, hasLoadedMoreRef.current));
+      if (!hasLoadedMoreRef.current) {
+        setCursor(data.queryCursor ?? '');
+      }
+      setError(null);
+    } catch {
+      // Preserve current list on transient background refresh failures
+    } finally {
+      refreshInFlightRef.current = false;
+    }
+  }, []);
 
   const fetchPage = async (pageCursor: string, append: boolean) => {
     const reqHost = hostHash;
@@ -196,9 +282,10 @@ export function MatchesPage() {
     const url = `${API_CONFIG.databaseUrl}/query/filter,recent,${encodeURIComponent(reqHost)}${suffix}`;
 
     if (!pageCursor && !append) {
+      hasLoadedMoreRef.current = false;
       const cached = peekCachedJson<QueryResponse>(url, 300_000);
       if (cached) {
-        setMatches(cached.queryMatches ?? []);
+        setMatches(sortMatchesLiveFirst(cached.queryMatches ?? []));
         setCursor(cached.queryCursor ?? '');
         setLoading(false);
       } else {
@@ -206,17 +293,11 @@ export function MatchesPage() {
       }
       setError(null);
       try {
-        const data = await cachedFetchJson<QueryResponse>(url, {
-          freshTtlMs: 30_000,
-          staleTtlMs: 300_000,
-          onUpdate: (fresh) => {
-            if (activeHostRef.current !== reqHost) return;
-            setMatches(fresh.queryMatches ?? []);
-            setCursor(fresh.queryCursor ?? '');
-          }
-        });
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as QueryResponse;
         if (activeHostRef.current !== reqHost) return;
-        setMatches(data.queryMatches ?? []);
+        setMatches(sortMatchesLiveFirst(data.queryMatches ?? []));
         setCursor(data.queryCursor ?? '');
       } catch (err) {
         if (activeHostRef.current !== reqHost) return;
@@ -238,7 +319,23 @@ export function MatchesPage() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as QueryResponse;
       if (activeHostRef.current !== reqHost) return;
-      setMatches((prev) => (append ? [...prev, ...(data.queryMatches ?? [])] : (data.queryMatches ?? [])));
+      if (append) {
+        hasLoadedMoreRef.current = true;
+        setMatches((prev) => {
+          const seen = new Set(prev.map(matchRowKey).filter(Boolean));
+          const additions = (data.queryMatches ?? []).filter((m) => {
+            const k = matchRowKey(m);
+            if (!k) return true;
+            if (seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          });
+          return sortMatchesLiveFirst([...prev, ...additions]);
+        });
+      } else {
+        hasLoadedMoreRef.current = false;
+        setMatches(sortMatchesLiveFirst(data.queryMatches ?? []));
+      }
       setCursor(data.queryCursor ?? '');
     } catch (err) {
       if (activeHostRef.current !== reqHost) return;
@@ -256,27 +353,42 @@ export function MatchesPage() {
 
   useEffect(() => {
     if (typeof EventSource === 'undefined') return;
-    const topic = `query:filter,recent,${hostHash}`.replace('query:', '');
+    const topic = `filter,recent,${encodeURIComponent(hostHash)}`;
     const es = new EventSource(`${API_CONFIG.databaseUrl}/events/query/${topic}`);
-    es.onopen = () => setSseConnected(true);
-    es.onerror = () => setSseConnected(false);
     es.addEventListener('update', (ev) => {
       try {
         const updated = JSON.parse((ev as MessageEvent<string>).data) as CondensedMatch;
-        if (!updated.matchId) return;
-        setMatches((prev) => {
-          const filtered = prev.filter((m) => m.matchId !== updated.matchId);
-          return [updated, ...filtered].slice(0, 100);
-        });
+        if (!matchRowKey(updated)) return;
+        setMatches((prev) => upsertSingleMatch(prev, updated));
       } catch {
         // Ignore malformed SSE event
       }
     });
     return () => {
       es.close();
-      setSseConnected(false);
     };
   }, [hostHash]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      void refreshTopPage();
+    }, POLL_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshTopPage();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [hostHash, refreshTopPage]);
+
+  const liveCount = matches.filter((m) => getMatchLifecycleStatus(m) === 'in_progress').length;
 
   return (
     <div className="ggp-stack ggp-viewer-page ggp-matches-page">
@@ -287,14 +399,15 @@ export function MatchesPage() {
             Matches
           </h1>
           <p className="ggp-viewer-subtitle">
-            Historical and live match archive.
+            Live and recent matches — updates automatically.
           </p>
         </div>
         <div className="ggp-viewer-controls">
-          <StatusBadge
-            tone={sseConnected ? 'success' : 'info'}
-            label={sseConnected ? 'Live' : 'Snapshot'}
-          />
+          {liveCount > 0 ? (
+            <StatusBadge tone="info" label={`${liveCount} live`} />
+          ) : (
+            <StatusBadge tone="neutral" label="Auto-updating" />
+          )}
           <HostSelector host={host} section="matches" />
         </div>
       </div>
@@ -307,7 +420,7 @@ export function MatchesPage() {
         <DataTable<CondensedMatch>
           caption={`Matches for ${resolveHostLabel(host)} (${matches.length} loaded)`}
           rows={matches}
-          rowKey={(m) => m.matchURL ?? m.matchId ?? String(Math.random())}
+          rowKey={(m) => matchRowKey(m) || String(Math.random())}
           loading={loading && matches.length === 0}
           emptyMessage="No matches found for this host."
           columns={[
@@ -331,7 +444,7 @@ export function MatchesPage() {
                     : lifecycle === 'abandoned'
                       ? { cls: 'is-abandoned', label: 'Abandoned', ariaLabel: 'Abandoned' }
                       : lifecycle === 'in_progress'
-                        ? { cls: 'is-progress', label: 'Live', ariaLabel: 'In progress' }
+                        ? { cls: 'is-progress', label: 'Live', ariaLabel: 'Live' }
                         : null;
                 const moveLabel =
                   typeof m.moveCount === 'number' && m.moveCount > 0
@@ -422,7 +535,7 @@ export function MatchesPage() {
                 if (lifecycle === 'aborted') return <StatusBadge tone="warning" label="Aborted" />;
                 if (lifecycle === 'completed') return <StatusBadge tone="success" label="Completed" />;
                 if (lifecycle === 'abandoned') return <StatusBadge tone="neutral" label="Abandoned" />;
-                return <StatusBadge tone="info" label="In progress" />;
+                return <StatusBadge tone="info" label="Live" />;
               }
             },
             {
