@@ -22,6 +22,10 @@ export interface SandboxedBoardFrameProps {
   onSubmitMove?: (move: string) => void;
   /** Minimum height in pixels. */
   minHeight?: number;
+  /** Scaling mode inside the sandbox iframe: 'width' (default) or 'contain' (fills parent box preserving aspect ratio). */
+  fitMode?: 'width' | 'contain';
+  /** Optional additional class names on the iframe element. */
+  className?: string;
   /** Dedicated same-origin sandbox host URL (avoids inheriting parent script-src 'self' CSP). */
   sandboxUrl?: string;
 }
@@ -70,6 +74,8 @@ export function SandboxedBoardFrame({
   onSelectMove,
   onSubmitMove,
   minHeight = DEFAULT_MIN_HEIGHT,
+  fitMode = 'width',
+  className,
   sandboxUrl = DEFAULT_SANDBOX_URL
 }: SandboxedBoardFrameProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -88,11 +94,12 @@ export function SandboxedBoardFrame({
         html: sanitizedHtml,
         allowLegacyScript: Boolean(legacyScript),
         legacyScript: legacyScript ?? null,
-        legalMoves: legalMoves ?? null
+        legalMoves: legalMoves ?? null,
+        fitMode
       },
       '*'
     );
-  }, [sanitizedHtml, legacyScript, legalMoves]);
+  }, [sanitizedHtml, legacyScript, legalMoves, fitMode]);
 
   useEffect(() => {
     pinnedOriginRef.current = null;
@@ -109,7 +116,12 @@ export function SandboxedBoardFrame({
       if (data.type === 'ggp:ready') {
         readyRef.current = true;
         sendState();
-      } else if (data.type === 'ggp:resize' && typeof data.height === 'number' && Number.isFinite(data.height)) {
+      } else if (
+        data.type === 'ggp:resize' &&
+        fitMode !== 'contain' &&
+        typeof data.height === 'number' &&
+        Number.isFinite(data.height)
+      ) {
         setHeight(Math.max(minHeight, Math.min(2000, Math.ceil(data.height) + 12)));
       } else if (data.type === 'ggp:submitMove' && typeof data.move === 'string') {
         if (onSubmitMove) {
@@ -123,7 +135,7 @@ export function SandboxedBoardFrame({
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [minHeight, onSelectMove, onSubmitMove, sendState]);
+  }, [fitMode, minHeight, onSelectMove, onSubmitMove, sendState]);
 
   useEffect(() => {
     if (readyRef.current) {
@@ -136,16 +148,24 @@ export function SandboxedBoardFrame({
     sendState();
   };
 
+  const iframeClassName = [
+    'ggp-sandbox-iframe',
+    fitMode === 'contain' ? 'ggp-sandbox-iframe--contain' : '',
+    className ?? ''
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return (
     <iframe
       ref={iframeRef}
       title={title}
-      className="ggp-sandbox-iframe"
+      className={iframeClassName}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       src={sandboxUrl}
       onLoad={handleLoad}
-      style={{ blockSize: `${height}px` }}
+      style={fitMode === 'contain' ? undefined : { blockSize: `${height}px` }}
     />
   );
 }

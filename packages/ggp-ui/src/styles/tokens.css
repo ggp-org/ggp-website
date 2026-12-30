@@ -1619,6 +1619,22 @@ a:hover {
   background: #ffffff;
 }
 
+.ggp-sandbox-iframe--contain {
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
+  border-radius: inherit;
+  display: block;
+}
+
+.ggp-main--theater {
+  padding: 0;
+  max-inline-size: none;
+  min-block-size: 100dvh;
+  block-size: 100dvh;
+  overflow: hidden;
+}
+
 .ggp-log-viewer {
   display: flex;
   flex-direction: column;

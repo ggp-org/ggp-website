@@ -43,6 +43,7 @@ export interface AppShellProps {
   activeSection?: GgpSection;
   headerOverlay?: boolean;
   fullBleedMain?: boolean;
+  hideChrome?: boolean;
   subNav?: ReactNode;
   onNavigate?: (href: string) => boolean;
   authSlot?: ReactNode;
@@ -180,6 +181,7 @@ export function AppShell({
   activeSection,
   headerOverlay = false,
   fullBleedMain = false,
+  hideChrome = false,
   subNav,
   onNavigate,
   authSlot,
@@ -628,6 +630,28 @@ export function AppShell({
       setOpenSubmenus((prev) => (prev[key] ? { ...prev, [key]: false } : prev));
     }
   };
+
+  if (hideChrome) {
+    return (
+      <BugReportModalContext.Provider value={{ inProvider: true, openBugReportModal }}>
+        <SearchRegistrationContext.Provider value={{ registerHeroSearch, navigate }}>
+          <div className="ggp-shell ggp-shell--theater">
+            <main id="main-content" tabIndex={-1} className="ggp-main ggp-main--fullbleed ggp-main--theater">
+              {children}
+            </main>
+            <BugReportModal
+              open={bugModalOpen}
+              onClose={closeBugReportModal}
+              defaultRepo={bugReportRepo}
+              getDefaultFields={getDefaultBugFields}
+              overrides={bugModalOverrides}
+              apiBaseUrl={bugReportApiBaseUrl}
+            />
+          </div>
+        </SearchRegistrationContext.Provider>
+      </BugReportModalContext.Provider>
+    );
+  }
 
   return (
     <BugReportModalContext.Provider value={{ inProvider: true, openBugReportModal }}>

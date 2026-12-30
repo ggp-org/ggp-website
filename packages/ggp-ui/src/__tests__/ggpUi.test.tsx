@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AlertBanner,
+  AppShell,
   DataTable,
   SandboxedBoardFrame,
   SandboxedLogFrame,
@@ -321,6 +322,58 @@ describe('Sandboxed iframe components and UI primitives', () => {
     expect(jsContent).toContain('fitAndSendHeight');
     expect(jsContent).toContain('ggp-legal-cell');
     expect(jsContent).toContain('ggp:ready');
+  });
+
+  it('SandboxedBoardFrame fitMode="contain" posts contain mode, omits inline blockSize, and sandbox handles ggp-fit-contain', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { container } = render(
+      <SandboxedBoardFrame
+        html="<table><tr><td>X</td></tr></table>"
+        fitMode="contain"
+        className="custom-board"
+        title="Theater board"
+      />
+    );
+    const iframe = container.querySelector('iframe');
+    expect(iframe).not.toBeNull();
+    expect(iframe).toHaveClass('ggp-sandbox-iframe', 'ggp-sandbox-iframe--contain', 'custom-board');
+    expect(iframe?.style.blockSize).toBe('');
+
+    const postMessageSpy = vi.fn();
+    Object.defineProperty(iframe!, 'contentWindow', {
+      configurable: true,
+      value: { postMessage: postMessageSpy }
+    });
+    fireEvent.load(iframe!);
+    expect(postMessageSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'ggp:render',
+        fitMode: 'contain'
+      }),
+      '*'
+    );
+
+    const pubDir = path.resolve(process.cwd(), 'public');
+    const htmlContent = fs.readFileSync(path.join(pubDir, 'ggp-sandbox.html'), 'utf8');
+    const jsContent = fs.readFileSync(path.join(pubDir, 'ggp-sandbox.js'), 'utf8');
+    expect(htmlContent).toContain('ggp-fit-contain');
+    expect(jsContent).toContain("fitMode === 'contain'");
+    expect(jsContent).toContain('ggp-fit-contain');
+  });
+
+  it('AppShell hideChrome hides header, footer, and skip link while keeping main landmark', () => {
+    const { container } = render(
+      <AppShell hideChrome activeSection="matches">
+        <p>Live theater content</p>
+      </AppShell>
+    );
+    expect(container.querySelector('header')).toBeNull();
+    expect(container.querySelector('footer')).toBeNull();
+    expect(container.querySelector('.ggp-skip-link')).toBeNull();
+    const main = screen.getByRole('main');
+    expect(main).toHaveClass('ggp-main--theater');
+    expect(within(main).getByText('Live theater content')).toBeInTheDocument();
   });
 });
 

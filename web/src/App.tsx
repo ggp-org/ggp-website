@@ -4,6 +4,7 @@ import { AppShell, buildBugReportUrl, useBugReportModal, type BugReportModalOver
 import { HomePage } from './pages/HomePage.js';
 
 const MatchesPage = lazy(() => import('./pages/MatchesPage.js').then((m) => ({ default: m.MatchesPage })));
+const LiveMatchPage = lazy(() => import('./pages/LiveMatchPage.js').then((m) => ({ default: m.LiveMatchPage })));
 const MatchDetailPage = lazy(() => import('./pages/MatchDetailPage.js').then((m) => ({ default: m.MatchDetailPage })));
 const PlayersPage = lazy(() => import('./pages/PlayersPage.js').then((m) => ({ default: m.PlayersPage })));
 const GamesPage = lazy(() => import('./pages/GamesPage.js').then((m) => ({ default: m.GamesPage })));
@@ -160,13 +161,14 @@ class RouteErrorBoundary extends Component<{ children: ReactNode; resetKey: stri
 
 function LiveRedirect() {
   const { host = 'tiltyard' } = useParams();
-  return <Navigate to={`/view/${encodeURIComponent(host)}/matches/`} replace />;
+  return <Navigate to={`/view/${encodeURIComponent(host)}/matches/live`} replace />;
 }
 
 export function App() {
   const location = useLocation();
   const navigate = useNavigate();
   const isHome = location.pathname === '/';
+  const isLiveViewer = /^\/view\/[^/]+\/matches\/live\/?$/i.test(location.pathname);
   const activeSection = sectionFromPath(location.pathname);
 
   const handleNavigate = useCallback(
@@ -192,7 +194,8 @@ export function App() {
     <AppShell
       activeSection={activeSection}
       headerOverlay={isHome}
-      fullBleedMain={isHome}
+      fullBleedMain={isHome || isLiveViewer}
+      hideChrome={isLiveViewer}
       onNavigate={handleNavigate}
       bugReportRepo="ggp-org/ggp-website"
       bugReportFields={getBugReportFields}
@@ -203,6 +206,7 @@ export function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/view/:host/" element={<MatchesPage />} />
             <Route path="/view/:host/matches/" element={<MatchesPage />} />
+            <Route path="/view/:host/matches/live" element={<LiveMatchPage />} />
             <Route path="/view/:host/matches/:matchId/" element={<MatchDetailPage />} />
             <Route path="/view/:host/live/" element={<LiveRedirect />} />
             <Route path="/view/:host/players/" element={<PlayersPage />} />

@@ -445,7 +445,7 @@ describe('ggp-website SPA', () => {
     }
   });
 
-  it('removes Live tab from ViewerSubnav and redirects /view/:host/live/ to /view/:host/matches/', async () => {
+  it('removes Live tab from ViewerSubnav, links Watch Live from MatchesPage, and redirects /view/:host/live/ to /view/:host/matches/live', async () => {
     const now = Date.now();
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -470,22 +470,42 @@ describe('ggp-website SPA', () => {
           })
         };
       }
+      if (url.includes('/query/filterActive,recent,')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ queryCursor: '', queryMatches: [] })
+        };
+      }
       return { ok: false, status: 404, json: async () => ({}) };
     }));
 
     try {
-      const { container } = render(
-        <MemoryRouter initialEntries={['/view/tiltyard/live/']}>
+      const matchesRender = render(
+        <MemoryRouter initialEntries={['/view/tiltyard/matches/']}>
           <App />
         </MemoryRouter>
       );
 
       await waitFor(() => expect(screen.getByText('Hex Pie')).toBeInTheDocument());
-      const subnavLinks = Array.from(container.querySelectorAll('.ggp-subnav a')).map((a) => a.textContent?.trim());
+      const subnavLinks = Array.from(matchesRender.container.querySelectorAll('.ggp-subnav a')).map((a) => a.textContent?.trim());
       expect(subnavLinks).toEqual(['Matches', 'Players', 'Games', 'Reports']);
       expect(screen.queryByRole('link', { name: 'Live' })).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Watch Live/i })).toHaveAttribute('href', '/view/tiltyard/matches/live');
       expect(screen.getByText('1 live')).toBeInTheDocument();
-      expect(container.querySelector('tbody .ggp-badge-info')?.textContent).toBe('Live');
+      expect(matchesRender.container.querySelector('tbody .ggp-badge-info')?.textContent).toBe('Live');
+      matchesRender.unmount();
+
+      const redirectRender = render(
+        <MemoryRouter initialEntries={['/view/tiltyard/live/']}>
+          <App />
+        </MemoryRouter>
+      );
+
+      await waitFor(() =>
+        expect(screen.getByRole('heading', { name: /Waiting for the next live match/i })).toBeInTheDocument()
+      );
+      expect(redirectRender.container.querySelector('header')).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1391,5 +1411,382 @@ describe('ggp-website SPA', () => {
     expect(within(movesSection).getByText('Illegal')).toBeInTheDocument();
     expect(within(movesSection).getByText('HTTP 500')).toBeInTheDocument();
     expect(within(movesSection).getByTitle(/gnatcatcher/)).toBeInTheDocument();
+  });
+
+  it('renders /view/tiltyard/matches/live in big-screen mode with contain board, live HUD, ticker, and manual skip', async () => {
+    const now = Date.now();
+    const queriedUrls: string[] = [];
+    const xsl = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/"><div class="board">Board step</div></xsl:template></xsl:stylesheet>`;
+
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      queriedUrls.push(url);
+      if (url.includes('/query/filterActive,recent,')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            queryCursor: '',
+            queryMatches: [
+              {
+                matchURL: 'https://matches.ggp.org/matches/liveA/',
+                matchId: 'tiltyard.ticTacToe.A',
+                gameMetaURL: 'https://games.ggp.org/base/games/ticTacToe/v0/',
+                playerNamesFromHost: ['Alpha', 'Beta'],
+                isCompleted: false,
+                isAborted: false,
+                moveCount: 2,
+                startTime: now - 30_000,
+                lastUpdated: now - 5_000
+              },
+              {
+                matchURL: 'https://matches.ggp.org/matches/liveB/',
+                matchId: 'tiltyard.connectFour.B',
+                gameMetaURL: 'https://games.ggp.org/base/games/connectFour/v0/',
+                playerNamesFromHost: ['Gamma', 'Delta'],
+                isCompleted: false,
+                isAborted: false,
+                moveCount: 4,
+                startTime: now - 50_000,
+                lastUpdated: now - 10_000
+              }
+            ]
+          })
+        };
+      }
+      if (url.includes('matches.ggp.org/matches/liveA/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            matchId: 'tiltyard.ticTacToe.A',
+            gameMetaURL: 'https://games.ggp.org/base/games/ticTacToe/v0/',
+            playerNamesFromHost: ['Alpha', 'Beta'],
+            gameRoleNames: ['xplayer', 'oplayer'],
+            isCompleted: false,
+            isAborted: false,
+            startTime: now - 30_000,
+            stateTimes: [now - 30_000, now - 15_000, now - 5_000],
+            states: ['()', '( ( cell 1 1 x ) )', '( ( cell 1 1 x ) ( cell 2 2 o ) )'],
+            moves: [
+              ['( mark 1 1 )', 'noop'],
+              ['noop', '( mark 2 2 )']
+            ]
+          })
+        };
+      }
+      if (url.includes('matches.ggp.org/matches/liveB/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            matchId: 'tiltyard.connectFour.B',
+            gameMetaURL: 'https://games.ggp.org/base/games/connectFour/v0/',
+            playerNamesFromHost: ['Gamma', 'Delta'],
+            gameRoleNames: ['red', 'black'],
+            isCompleted: false,
+            isAborted: false,
+            startTime: now - 50_000,
+            stateTimes: [now - 50_000, now - 10_000],
+            states: ['()', '( ( cell 1 1 red ) )'],
+            moves: [['( drop 1 )', 'noop']]
+          })
+        };
+      }
+      if (url.includes('/games/ticTacToe/v0/')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => xsl,
+          json: async () => ({ stylesheet: 'ticTacToe.xsl', roleNames: ['xplayer', 'oplayer'] })
+        };
+      }
+      if (url.includes('/games/connectFour/v0/')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => xsl,
+          json: async () => ({ stylesheet: 'connectFour.xsl', roleNames: ['red', 'black'] })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    const { container } = render(
+      <MemoryRouter initialEntries={['/view/tiltyard/matches/live']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Tic Tac Toe' })).toBeInTheDocument());
+    expect(queriedUrls.some((u) => u.includes('/query/filterActive,recent,90bd08a7df7b8113a45f1e537c1853c3974006b2'))).toBe(true);
+    // Site chrome is hidden in theater mode
+    expect(container.querySelector('header.ggp-header')).toBeNull();
+    expect(container.querySelector('footer.ggp-footer')).toBeNull();
+    expect(screen.getByText('LIVE')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 live')).toBeInTheDocument();
+    expect(screen.getByText('2 moves')).toBeInTheDocument();
+    expect(await screen.findByText('xplayer')).toBeInTheDocument();
+    expect(screen.getByText('( mark 2 2 )')).toBeInTheDocument();
+    await waitFor(() => expect(container.querySelector('iframe.ggp-sandbox-iframe--contain')).not.toBeNull());
+
+    // Zero forbidden infra/codename copy
+    expect(container.textContent).not.toMatch(/Google Cloud|App Engine|Cloud Run|Firebase|Apollo|Bellerophon/i);
+
+    // Manual skip cycles to the second live match
+    fireEvent.click(screen.getByRole('button', { name: /Next match/i }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Connect Four' })).toBeInTheDocument());
+    expect(screen.getByText('2 of 2 live')).toBeInTheDocument();
+    expect(await screen.findByText('( drop 1 )')).toBeInTheDocument();
+  });
+
+  it('holds finished match for 7s before advancing to next live match via SSE updates', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const now = Date.now();
+      const streams = new Map<string, Record<string, Array<(ev: MessageEvent<string>) => void>>>();
+      class MockEventSource {
+        constructor(public url: string) {
+          if (!streams.has(url)) streams.set(url, {});
+        }
+        addEventListener(type: string, cb: (ev: MessageEvent<string>) => void) {
+          const map = streams.get(this.url)!;
+          (map[type] ??= []).push(cb);
+        }
+        close() {}
+      }
+      vi.stubGlobal('EventSource', MockEventSource);
+
+      let matchACompleted = false;
+      vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/query/filterActive,recent,')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              queryCursor: '',
+              queryMatches: [
+                {
+                  matchURL: 'https://matches.ggp.org/matches/mA/',
+                  matchId: 'tiltyard.ticTacToe.A',
+                  gameMetaURL: 'https://games.ggp.org/base/games/ticTacToe/v0/',
+                  playerNamesFromHost: ['Alice', 'Bob'],
+                  isCompleted: matchACompleted,
+                  isAborted: false,
+                  startTime: now - 20_000,
+                  lastUpdated: now - 2_000
+                },
+                {
+                  matchURL: 'https://matches.ggp.org/matches/mB/',
+                  matchId: 'tiltyard.hex.B',
+                  gameMetaURL: 'https://games.ggp.org/base/games/hex/v0/',
+                  playerNamesFromHost: ['Cara', 'Dan'],
+                  isCompleted: false,
+                  isAborted: false,
+                  startTime: now - 40_000,
+                  lastUpdated: now - 8_000
+                }
+              ]
+            })
+          };
+        }
+        if (url.includes('matches.ggp.org/matches/mA/')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              matchId: 'tiltyard.ticTacToe.A',
+              gameMetaURL: 'https://games.ggp.org/base/games/ticTacToe/v0/',
+              playerNamesFromHost: ['Alice', 'Bob'],
+              goalValues: matchACompleted ? [100, 0] : undefined,
+              isCompleted: matchACompleted,
+              isAborted: false,
+              startTime: now - 20_000,
+              stateTimes: matchACompleted ? [now - 20_000, now - 1_000] : [now - 20_000],
+              states: matchACompleted ? ['()', '( win )'] : ['()'],
+              moves: matchACompleted ? [['( mark 3 3 )', 'noop']] : []
+            })
+          };
+        }
+        if (url.includes('matches.ggp.org/matches/mB/')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              matchId: 'tiltyard.hex.B',
+              gameMetaURL: 'https://games.ggp.org/base/games/hex/v0/',
+              playerNamesFromHost: ['Cara', 'Dan'],
+              isCompleted: false,
+              isAborted: false,
+              startTime: now - 40_000,
+              stateTimes: [now - 40_000],
+              states: ['()'],
+              moves: []
+            })
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      }));
+
+      render(
+        <MemoryRouter initialEntries={['/view/tiltyard/matches/live']}>
+          <App />
+        </MemoryRouter>
+      );
+
+      await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Tic Tac Toe' })).toBeInTheDocument());
+
+      // Complete match A and trigger SSE update on /events/match/mA
+      matchACompleted = true;
+      const matchStreamUrl = Array.from(streams.keys()).find((u) => u.endsWith('/events/match/mA'))!;
+      for (const cb of streams.get(matchStreamUrl)?.update ?? []) {
+        cb(new MessageEvent('update', { data: '{}' }));
+      }
+
+      await waitFor(() => expect(screen.getByText('Alice wins!')).toBeInTheDocument());
+      expect(screen.getByRole('heading', { level: 1, name: 'Tic Tac Toe' })).toBeInTheDocument();
+
+      // After 4s, still holding the finished match
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(screen.getByRole('heading', { level: 1, name: 'Tic Tac Toe' })).toBeInTheDocument();
+
+      // After 7s total, automatically advances to Hex
+      await vi.advanceTimersByTimeAsync(4_000);
+      await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Hex' })).toBeInTheDocument());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows waiting screen when no matches are live, jumps in on SSE start, and falls back after 30s with no replacement', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const now = Date.now();
+      const streams = new Map<string, Record<string, Array<(ev: MessageEvent<string>) => void>>>();
+      class MockEventSource {
+        constructor(public url: string) {
+          if (!streams.has(url)) streams.set(url, {});
+        }
+        addEventListener(type: string, cb: (ev: MessageEvent<string>) => void) {
+          const map = streams.get(this.url)!;
+          (map[type] ??= []).push(cb);
+        }
+        close() {}
+      }
+      vi.stubGlobal('EventSource', MockEventSource);
+
+      let soloCompleted = false;
+      vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/query/filterActive,recent,')) {
+          return { ok: true, status: 200, json: async () => ({ queryCursor: '', queryMatches: [] }) };
+        }
+        if (url.includes('matches.ggp.org/matches/solo1/')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              matchId: 'tiltyard.reversi.1',
+              gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
+              playerNamesFromHost: ['SoloA', 'SoloB'],
+              goalValues: soloCompleted ? [50, 50] : undefined,
+              isCompleted: soloCompleted,
+              isAborted: false,
+              startTime: now,
+              stateTimes: [now],
+              states: ['()'],
+              moves: []
+            })
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      }));
+
+      render(
+        <MemoryRouter initialEntries={['/view/tiltyard/matches/live']}>
+          <App />
+        </MemoryRouter>
+      );
+
+      await waitFor(() =>
+        expect(screen.getByRole('heading', { name: /Waiting for the next live match/i })).toBeInTheDocument()
+      );
+
+      // Push a newly started match via query SSE
+      const queryStreamUrl = Array.from(streams.keys()).find((u) => u.includes('/events/query/filter,recent,'))!;
+      for (const cb of streams.get(queryStreamUrl)?.update ?? []) {
+        cb(
+          new MessageEvent('update', {
+            data: JSON.stringify({
+              matchURL: 'https://matches.ggp.org/matches/solo1/',
+              matchId: 'tiltyard.reversi.1',
+              gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
+              playerNamesFromHost: ['SoloA', 'SoloB'],
+              isCompleted: false,
+              isAborted: false,
+              startTime: Date.now(),
+              lastUpdated: Date.now()
+            })
+          })
+        );
+      }
+
+      await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Reversi' })).toBeInTheDocument());
+
+      // Finish solo1 with no replacement match
+      soloCompleted = true;
+      const matchStreamUrl = Array.from(streams.keys()).find((u) => u.endsWith('/events/match/solo1'))!;
+      for (const cb of streams.get(matchStreamUrl)?.update ?? []) {
+        cb(new MessageEvent('update', { data: '{}' }));
+      }
+
+      await waitFor(() => expect(screen.getByText('Draw')).toBeInTheDocument());
+      await vi.advanceTimersByTimeAsync(10_000);
+      // Still holding final board past 7s because no replacement exists
+      expect(screen.getByRole('heading', { level: 1, name: 'Reversi' })).toBeInTheDocument();
+
+      // After 30s total, transitions back to waiting screen
+      await vi.advanceTimersByTimeAsync(21_000);
+      await waitFor(() =>
+        expect(screen.getByRole('heading', { name: /Waiting for the next live match/i })).toBeInTheDocument()
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('supports non-Tiltyard hosts on /view/:host/matches/live and Watch Live links', async () => {
+    const queriedUrls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      queriedUrls.push(url);
+      return { ok: true, status: 200, json: async () => ({ queryCursor: '', queryMatches: [] }) };
+    }));
+
+    const matchesView = render(
+      <MemoryRouter initialEntries={['/view/dresden/matches/']}>
+        <App />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('link', { name: /Watch Live/i })).toHaveAttribute(
+      'href',
+      '/view/dresden/matches/live'
+    );
+    matchesView.unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/view/dresden/matches/live']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Waiting for the next live match/i })).toBeInTheDocument()
+    );
+    expect(screen.getByText(/Watching Dresden/i)).toBeInTheDocument();
+    expect(
+      queriedUrls.some((u) => u.includes('/query/filterActive,recent,f69721b2f73839e513eed991e96824f1af218ac1'))
+    ).toBe(true);
   });
 });

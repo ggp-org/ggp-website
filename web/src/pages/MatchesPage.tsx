@@ -428,6 +428,13 @@ export function MatchesPage() {
           </p>
         </div>
         <div className="ggp-viewer-controls">
+          <Link
+            className={`ggp-btn ggp-watch-live-btn${liveCount > 0 ? ' is-live' : ''}`}
+            to={`/view/${encodeURIComponent(host)}/matches/live`}
+          >
+            {liveCount > 0 ? <span className="ggp-watch-live-dot" aria-hidden="true" /> : null}
+            <span>Watch Live</span>
+          </Link>
           {liveCount > 0 ? (
             <StatusBadge tone="info" label={`${liveCount} live`} />
           ) : (
