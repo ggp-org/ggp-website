@@ -1251,26 +1251,41 @@ describe('ggp-website SPA', () => {
     const detailedPlayersCell = detailedRow.querySelector('.ggp-match-players-cell')!;
     const detailedSegments = detailedPlayersCell.querySelectorAll('.ggp-match-player-segment');
     expect(detailedSegments[0].textContent).toContain('Webplayer-3');
-    expect(detailedSegments[0].querySelector('.ggp-match-player-list-err.is-illegal')?.textContent).toBe(
-      'Timed out + invalid'
-    );
-    expect(detailedSegments[0].querySelector('.ggp-match-player-list-err')?.getAttribute('title')).toBe(
-      'Webplayer-3: 1 timeout, 30 invalid moves'
-    );
+    const detailedBadge = detailedSegments[0].querySelector('.ggp-match-player-list-err.is-illegal');
+    expect(detailedBadge).not.toBeNull();
+    expect(detailedBadge?.textContent).toBe('');
+    expect(detailedBadge?.getAttribute('role')).toBe('img');
+    expect(detailedBadge?.getAttribute('title')).toBe('Webplayer-3: 1 timeout, 30 invalid moves');
+    expect(detailedBadge?.getAttribute('aria-label')).toBe('Webplayer-3: 1 timeout, 30 invalid moves');
+    expect(detailedBadge?.querySelector('.ggp-match-err-icon.is-illegal svg')).not.toBeNull();
     expect(detailedSegments[1].querySelector('.ggp-match-player-list-err')).toBeNull();
     expect(detailedRow.querySelector('.ggp-match-game-line .ggp-match-err-icon')).toBeNull();
 
     const timeoutRow = screen.getByRole('link', { name: /connect ?four/i }).closest('tr')!;
     const timeoutSegments = timeoutRow.querySelectorAll('.ggp-match-players-cell .ggp-match-player-segment');
     expect(timeoutSegments[0].querySelector('.ggp-match-player-list-err')).toBeNull();
-    expect(timeoutSegments[1].querySelector('.ggp-match-player-list-err.is-timeout')?.textContent).toBe(
-      '2× timed out'
-    );
+    const timeoutBadge = timeoutSegments[1].querySelector('.ggp-match-player-list-err.is-timeout');
+    expect(timeoutBadge).not.toBeNull();
+    expect(timeoutBadge?.textContent).toBe('');
+    expect(timeoutBadge?.getAttribute('role')).toBe('img');
+    expect(timeoutBadge?.getAttribute('title')).toBe('Webplayer-2: 2 timeouts');
+    expect(timeoutBadge?.getAttribute('aria-label')).toBe('Webplayer-2: 2 timeouts');
+    expect(timeoutBadge?.querySelector('.ggp-match-err-icon.is-timeout svg')).not.toBeNull();
 
     const legacyRow = screen.getByRole('link', { name: /checkers/i }).closest('tr')!;
     const legacySegments = legacyRow.querySelectorAll('.ggp-match-players-cell .ggp-match-player-segment');
     expect(legacySegments[0].querySelector('.ggp-match-player-list-err')).toBeNull();
-    expect(legacySegments[1].querySelector('.ggp-match-player-list-err.is-warning')?.textContent).toBe('Error');
+    const legacyBadge = legacySegments[1].querySelector('.ggp-match-player-list-err.is-warning');
+    expect(legacyBadge).not.toBeNull();
+    expect(legacyBadge?.textContent).toBe('');
+    expect(legacyBadge?.getAttribute('role')).toBe('img');
+    expect(legacyBadge?.getAttribute('title')).toBe(
+      'Webplayer-3: timed out, played an invalid move, or failed to respond'
+    );
+    expect(legacyBadge?.getAttribute('aria-label')).toBe(
+      'Webplayer-3: timed out, played an invalid move, or failed to respond'
+    );
+    expect(legacyBadge?.querySelector('.ggp-match-err-icon.is-warning svg')).not.toBeNull();
     expect(legacyRow.querySelector('.ggp-match-game-line .ggp-match-err-icon')).toBeNull();
 
     const fallbackRow = screen.getByRole('link', { name: /nim1/i }).closest('tr')!;

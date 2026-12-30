@@ -42,7 +42,6 @@ export interface MatchPlayerErrorFields {
 
 export interface PlayerListErrorDisplay {
   kind: 'timeout' | 'illegal' | 'warning';
-  label: string;
   tooltip: string;
 }
 
@@ -73,37 +72,12 @@ export function getPlayerListErrorDisplay(
     if (illegals > 0) detailParts.push(`${illegals} ${illegals === 1 ? 'invalid move' : 'invalid moves'}`);
     if (comms > 0) detailParts.push(`${comms} ${comms === 1 ? 'connection error' : 'connection errors'}`);
     const tooltip = `${cleanName}: ${detailParts.join(', ')}`;
-
-    if (illegals > 0 && timeouts > 0) {
-      return { kind: 'illegal', label: 'Timed out + invalid', tooltip };
-    }
-    if (illegals > 0) {
-      return {
-        kind: 'illegal',
-        label: illegals === 1 ? 'Invalid move' : `${illegals}× invalid`,
-        tooltip
-      };
-    }
-    if (timeouts > 0 && comms > 0) {
-      return { kind: 'illegal', label: 'Timed out + conn err', tooltip };
-    }
-    if (timeouts > 0) {
-      return {
-        kind: 'timeout',
-        label: timeouts === 1 ? 'Timed out' : `${timeouts}× timed out`,
-        tooltip
-      };
-    }
-    return {
-      kind: 'illegal',
-      label: comms === 1 ? 'Conn error' : `${comms}× conn err`,
-      tooltip
-    };
+    const kind = illegals > 0 || comms > 0 ? 'illegal' : 'timeout';
+    return { kind, tooltip };
   }
 
   return {
     kind: 'warning',
-    label: 'Error',
     tooltip: `${cleanName}: timed out, played an invalid move, or failed to respond`
   };
 }
@@ -120,11 +94,11 @@ export function PlayerMatchErrorBadge({ info }: { info: PlayerListErrorDisplay }
   return (
     <span
       className={`ggp-match-player-list-err is-${info.kind}`}
+      role="img"
       title={info.tooltip}
       aria-label={info.tooltip}
     >
       <MatchErrorIcon kind={info.kind} />
-      <span>{info.label}</span>
     </span>
   );
 }
