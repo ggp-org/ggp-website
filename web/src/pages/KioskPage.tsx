@@ -61,7 +61,7 @@ export function KioskPage() {
       ? cachedFetchText(`${base}/${meta.rulesheet}`, { freshTtlMs: 600_000, staleTtlMs: 1_800_000 }).catch(() => '')
       : Promise.resolve('');
     const xslPromise = meta.stylesheet
-      ? cachedFetchText(`${base}/${meta.stylesheet}`, { freshTtlMs: 600_000, staleTtlMs: 1_800_000 }).catch(() => '')
+      ? cachedFetchText(`${base}/${meta.stylesheet}`, { freshTtlMs: 60_000, staleTtlMs: 300_000 }).catch(() => '')
       : Promise.resolve('');
 
     void Promise.all([rulesPromise, xslPromise]).then(async ([rules, xsl]) => {

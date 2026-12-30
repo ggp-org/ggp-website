@@ -1385,10 +1385,21 @@ dialog.ggp-shortcuts-dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
+.ggp-match-board-wrap {
+  inline-size: 100%;
+  max-inline-size: 720px;
+  margin-inline: auto;
+}
+
 .ggp-compact-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
   gap: var(--ggp-space-3);
+}
+
+.ggp-compact-metrics .ggp-metric-value {
+  font-size: clamp(1.15rem, 1.8vw, 1.45rem);
+  white-space: nowrap;
 }
 
 .ggp-report-meta {

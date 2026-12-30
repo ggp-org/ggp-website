@@ -1,7 +1,7 @@
 export interface CachedFetchOptions<T> {
-  /** Return cached value without revalidating while age <= freshTtlMs (default 120s). */
+  /** Return cached value without revalidating while age <= freshTtlMs (default 60s). */
   freshTtlMs?: number;
-  /** Serve stale cached value immediately and revalidate in background while age <= staleTtlMs (default 10m). */
+  /** Serve stale cached value immediately and revalidate in background while age <= staleTtlMs (default 5m). */
   staleTtlMs?: number;
   /** Optional callback fired if background revalidation returns updated data. */
   onUpdate?: (fresh: T) => void;
@@ -12,16 +12,79 @@ interface CacheEntry<T> {
   value: T;
 }
 
-const STORAGE_PREFIX = 'ggp-cache:v1:';
+const STORAGE_PREFIX_BASE = 'ggp-cache:';
+const BUILD_KEY = `${STORAGE_PREFIX_BASE}build`;
 const MAX_STORED_BYTES = 750_000;
-const DEFAULT_FRESH_TTL_MS = 120_000;
-const DEFAULT_STALE_TTL_MS = 600_000;
+const DEFAULT_FRESH_TTL_MS = 60_000;
+const DEFAULT_STALE_TTL_MS = 300_000;
 
 const memCache = new Map<string, CacheEntry<unknown>>();
 const inFlight = new Map<string, Promise<unknown>>();
+let activeBuildTag: string | null = null;
+
+function resolveBuildTag(): string {
+  if (typeof document !== 'undefined') {
+    const script = document.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/"]');
+    const src = script?.getAttribute('src') ?? '';
+    const match = src.match(/\/assets\/([^/?#]+)/);
+    if (match && match[1]) {
+      return match[1];
+    }
+  }
+  return 'v1';
+}
+
+function purgeStoredCacheEntries(): void {
+  memCache.clear();
+  if (typeof window === 'undefined' || !window.sessionStorage) return;
+  try {
+    const toRemove: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i++) {
+      const k = window.sessionStorage.key(i);
+      if (k && k.startsWith(STORAGE_PREFIX_BASE)) {
+        toRemove.push(k);
+      }
+    }
+    for (const k of toRemove) {
+      window.sessionStorage.removeItem(k);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+/**
+ * Ensures cached sessionStorage entries match the currently running frontend build hash.
+ * When a new deploy swaps the main module script filename, older ggp-cache:* entries are evicted.
+ */
+export function syncBuildCacheVersion(): string {
+  const currentTag = resolveBuildTag();
+  if (activeBuildTag !== null && activeBuildTag !== currentTag) {
+    purgeStoredCacheEntries();
+  }
+  activeBuildTag = currentTag;
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    try {
+      const storedTag = window.sessionStorage.getItem(BUILD_KEY);
+      if (storedTag !== currentTag) {
+        if (storedTag !== null) {
+          purgeStoredCacheEntries();
+        }
+        window.sessionStorage.setItem(BUILD_KEY, currentTag);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+  return currentTag;
+}
+
+function storagePrefix(): string {
+  return `${STORAGE_PREFIX_BASE}${syncBuildCacheVersion()}:`;
+}
 
 function storageKey(kind: 'json' | 'text', url: string): string {
-  return `${STORAGE_PREFIX}${kind}:${url}`;
+  return `${storagePrefix()}${kind}:${url}`;
 }
 
 function readEntry<T>(key: string): CacheEntry<T> | null {
@@ -49,10 +112,11 @@ function readEntry<T>(key: string): CacheEntry<T> | null {
 function evictOldestStorageEntries(count = 6): void {
   if (typeof window === 'undefined' || !window.sessionStorage) return;
   try {
+    const prefix = storagePrefix();
     const entries: { key: string; savedAt: number }[] = [];
     for (let i = 0; i < window.sessionStorage.length; i++) {
       const k = window.sessionStorage.key(i);
-      if (!k || !k.startsWith(STORAGE_PREFIX)) continue;
+      if (!k || !k.startsWith(prefix)) continue;
       try {
         const parsed = JSON.parse(window.sessionStorage.getItem(k) || '{}') as { savedAt?: number };
         entries.push({ key: k, savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0 });
@@ -191,18 +255,7 @@ export function cachedFetchText(url: string, opts?: CachedFetchOptions<string>):
  * Clears in-memory and sessionStorage GGP cache entries (primarily for tests).
  */
 export function clearGgpCache(): void {
-  memCache.clear();
   inFlight.clear();
-  if (typeof window !== 'undefined' && window.sessionStorage) {
-    try {
-      const toRemove: string[] = [];
-      for (let i = 0; i < window.sessionStorage.length; i++) {
-        const k = window.sessionStorage.key(i);
-        if (k && k.startsWith(STORAGE_PREFIX)) toRemove.push(k);
-      }
-      for (const k of toRemove) window.sessionStorage.removeItem(k);
-    } catch {
-      // Ignore
-    }
-  }
+  activeBuildTag = null;
+  purgeStoredCacheEntries();
 }

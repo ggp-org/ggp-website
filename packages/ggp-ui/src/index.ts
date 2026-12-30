@@ -127,6 +127,7 @@ export {
   cachedFetchText,
   peekCachedJson,
   clearGgpCache,
+  syncBuildCacheVersion,
   type CachedFetchOptions
 } from './cache/cachedFetch.js';
 export {

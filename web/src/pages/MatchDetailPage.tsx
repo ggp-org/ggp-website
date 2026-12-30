@@ -200,8 +200,8 @@ export function MatchDetailPage() {
           setXslRepoBase(repoBase);
           const metaUrl = `${repoBase}/games/${repoPath.gameKey}/${repoPath.version}/`;
           cachedFetchJson<{ stylesheet?: string; roleNames?: string[] }>(metaUrl, {
-            freshTtlMs: 300_000,
-            staleTtlMs: 1_800_000
+            freshTtlMs: 60_000,
+            staleTtlMs: 300_000
           })
             .then((meta) => {
               if (cancelled) return;
@@ -212,8 +212,11 @@ export function MatchDetailPage() {
               }
               if (!meta?.stylesheet) return;
               return cachedFetchText(`${metaUrl}${meta.stylesheet}`, {
-                freshTtlMs: 600_000,
-                staleTtlMs: 1_800_000
+                freshTtlMs: 60_000,
+                staleTtlMs: 300_000,
+                onUpdate: (text) => {
+                  if (!cancelled && text) setXsl(text);
+                }
               }).then((text) => {
                 if (!cancelled && text) setXsl(text);
               });
@@ -743,7 +746,9 @@ export function MatchDetailPage() {
 
           {boardHtml ? (
             <>
-              <SandboxedBoardFrame html={boardHtml} title={`Board state step ${step}`} />
+              <div className="ggp-match-board-wrap">
+                <SandboxedBoardFrame html={boardHtml} title={`Board state step ${step}`} />
+              </div>
               <details>
                 <summary>Raw GDL state</summary>
                 <pre className="ggp-log-pre">{match.states[step]}</pre>

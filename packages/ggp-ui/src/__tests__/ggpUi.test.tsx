@@ -415,6 +415,41 @@ describe('Short-lived SWR client cache (cachedFetchJson)', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('evicts stale sessionStorage entries when the module script asset hash changes', async () => {
+    const { cachedFetchJson, clearGgpCache, syncBuildCacheVersion } = await import('../index.js');
+    clearGgpCache();
+    const script = document.createElement('script');
+    script.type = 'module';
+    script.src = '/assets/index-oldhash.js';
+    document.head.appendChild(script);
+
+    let call = 0;
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      call += 1;
+      return { ok: true, status: 200, json: async () => ({ version: call }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const url = 'https://games.ggp.org/base/games/hex/v0/hex.xsl';
+      const first = await cachedFetchJson<{ version: number }>(url, { freshTtlMs: 60_000 });
+      expect(first.version).toBe(1);
+      expect(syncBuildCacheVersion()).toBe('index-oldhash.js');
+      expect(window.sessionStorage.getItem('ggp-cache:index-oldhash.js:json:' + url)).not.toBeNull();
+
+      // Simulate a new deploy replacing the hashed entry script
+      script.src = '/assets/index-newhash.js';
+      const second = await cachedFetchJson<{ version: number }>(url, { freshTtlMs: 60_000 });
+      expect(second.version).toBe(2);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(window.sessionStorage.getItem('ggp-cache:index-oldhash.js:json:' + url)).toBeNull();
+      expect(window.sessionStorage.getItem('ggp-cache:build')).toBe('index-newhash.js');
+    } finally {
+      script.remove();
+      clearGgpCache();
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('DataTable sorting and accessibility', () => {
