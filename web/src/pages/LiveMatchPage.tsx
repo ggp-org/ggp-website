@@ -28,6 +28,7 @@ import {
 } from '../config.js';
 import { MatchErrorIcon } from '../components/MatchErrorIcon.js';
 import { matchRowKey, type CondensedMatch } from './MatchesPage.js';
+import { usePageSeo } from '../seo/usePageSeo.js';
 import {
   ACTIVE_MATCH_POLL_INTERVAL_MS,
   CONTROLS_IDLE_MS,
@@ -179,6 +180,11 @@ export function LiveMatchPage() {
   const hostLabel = resolveHostLabel(host);
   const isTiltyard = isTiltyardHost(hostHash);
   const isAllHosts = hostHash === 'all';
+  usePageSeo({
+    title: `${hostLabel} Live Match — GGP.org`,
+    description: `Watch live General Game Playing matches on ${hostLabel} in real time with big-screen board visualization and move ticker.`,
+    canonicalPath: `/view/${encodeURIComponent(host)}/matches/live`
+  });
   const playerActivity = usePlayerActivityMap({ enabled: isTiltyard || isAllHosts });
 
   const [candidatesMap, setCandidatesMap] = useState<Map<string, CondensedMatch>>(() => new Map());

@@ -22,6 +22,7 @@ import {
   getPlayerListErrorDisplay,
   hasAnyPerPlayerErrors
 } from '../components/MatchErrorIcon.js';
+import { usePageSeo } from '../seo/usePageSeo.js';
 
 export interface CondensedMatch {
   matchURL?: string;
@@ -262,6 +263,12 @@ export function upsertSingleMatch(prev: CondensedMatch[], updated: CondensedMatc
 export function MatchesPage() {
   const { host = 'tiltyard' } = useParams();
   const hostHash = resolveHostHash(host);
+  const hostLabel = resolveHostLabel(host);
+  usePageSeo({
+    title: `${hostLabel} Matches — GGP.org`,
+    description: `Browse live and completed General Game Playing matches hosted on ${hostLabel}, with move-by-move replays and outcome summaries.`,
+    canonicalPath: `/view/${encodeURIComponent(host)}/matches/`
+  });
   const initialUrl = `${API_CONFIG.databaseUrl}/query/filter,recent,${encodeURIComponent(hostHash)}`;
   const cachedInitial = peekCachedJson<QueryResponse>(initialUrl, 300_000);
   const playerActivity = usePlayerActivityMap({

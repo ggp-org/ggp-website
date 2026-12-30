@@ -169,6 +169,7 @@
         "headers": [
           { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
           { "key": "Cache-Control", "value": "no-cache" },
+          { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
           {
             "key": "Content-Security-Policy",
             "value": "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; script-src 'self' https://www.ggp.org https://ggp.org 'unsafe-eval'; frame-ancestors 'self'"
@@ -179,7 +180,20 @@
         "source": "/ggp-sandbox.js",
         "headers": [
           { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
-          { "key": "Cache-Control", "value": "no-cache" }
+          { "key": "Cache-Control", "value": "no-cache" },
+          { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+        ]
+      },
+      {
+        "source": "/sitemap.xml",
+        "headers": [
+          { "key": "Cache-Control", "value": "public, max-age=300, stale-while-revalidate=1800" }
+        ]
+      },
+      {
+        "source": "/llms.txt",
+        "headers": [
+          { "key": "Cache-Control", "value": "public, max-age=300, stale-while-revalidate=1800" }
         ]
       }
     ]

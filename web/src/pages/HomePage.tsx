@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { cachedFetchJson, peekCachedJson } from '@ggp/ui';
 import { API_CONFIG } from '../config.js';
+import { CANONICAL_ORIGIN, DEFAULT_DESCRIPTION, usePageSeo } from '../seo/usePageSeo.js';
 
 interface OverallStats {
   matches?: number;
@@ -16,8 +17,33 @@ interface CatalogSummary {
 
 const OVERALL_STATS_URL = `${API_CONFIG.databaseUrl}/statistics/all/overall`;
 const CATALOG_URL = `${API_CONFIG.repositoryUrl}/api/catalog`;
+const HOME_JSON_LD = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: 'GGP.org',
+    url: `${CANONICAL_ORIGIN}/`,
+    logo: `${CANONICAL_ORIGIN}/favicon.png`,
+    sameAs: ['https://github.com/ggp-org']
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: 'GGP.org — General Game Playing',
+    url: `${CANONICAL_ORIGIN}/`,
+    description: DEFAULT_DESCRIPTION
+  }
+];
 
 export function HomePage() {
+  usePageSeo({
+    title: 'GGP.org — General Game Playing',
+    description: DEFAULT_DESCRIPTION,
+    canonicalPath: '/',
+    ogType: 'website',
+    jsonLd: HOME_JSON_LD
+  });
+
   const [stats, setStats] = useState<OverallStats | null>(() => peekCachedJson<OverallStats>(OVERALL_STATS_URL));
   const [catalogCount, setCatalogCount] = useState<number | null>(() => {
     const cached = peekCachedJson<CatalogSummary>(CATALOG_URL);

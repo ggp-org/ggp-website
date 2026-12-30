@@ -1789,4 +1789,68 @@ describe('ggp-website SPA', () => {
       queriedUrls.some((u) => u.includes('/query/filterActive,recent,f69721b2f73839e513eed991e96824f1af218ac1'))
     ).toBe(true);
   });
+
+  it('updates SEO title, description, canonical, robots, and host canonicalization per route', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('matches.ggp.org/matches/canonmatchkey/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            matchId: 'tiltyard.hex.canon1',
+            gameMetaURL: 'https://games.ggp.org/base/games/hex/v0/',
+            hashedMatchHostPK: '90bd08a7df7b8113a45f1e537c1853c3974006b2',
+            playerNamesFromHost: ['Alpha', 'Beta'],
+            gameRoleNames: ['red', 'blue'],
+            goalValues: [100, 0],
+            isCompleted: true,
+            isAborted: false,
+            states: ['()', '(done)'],
+            moves: [['(place a 1)', 'noop']]
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+
+    try {
+      const { unmount: u1 } = render(
+        <MemoryRouter initialEntries={['/view/all/matches/canonmatchkey/']}>
+          <App />
+        </MemoryRouter>
+      );
+      await waitFor(() =>
+        expect(document.head.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(
+          'https://www.ggp.org/view/tiltyard/matches/canonmatchkey/'
+        )
+      );
+      expect(document.title).toContain('Hex Match (Alpha vs Beta)');
+      expect(document.head.querySelector('meta[property="og:title"]')?.getAttribute('content')).toContain('Hex Match');
+      expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('index, follow');
+      u1();
+
+      const { unmount: u2 } = render(
+        <MemoryRouter initialEntries={['/kiosk/']}>
+          <App />
+        </MemoryRouter>
+      );
+      await waitFor(() =>
+        expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex, follow')
+      );
+      u2();
+
+      render(
+        <MemoryRouter initialEntries={['/this-page-does-not-exist']}>
+          <App />
+        </MemoryRouter>
+      );
+      await waitFor(() =>
+        expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex, follow')
+      );
+      expect(document.title).toBe('Page Not Found — GGP.org');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

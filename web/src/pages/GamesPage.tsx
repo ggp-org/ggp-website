@@ -41,6 +41,7 @@ import {
   getPlayerListErrorDisplay,
   hasAnyPerPlayerErrors
 } from '../components/MatchErrorIcon.js';
+import { usePageSeo } from '../seo/usePageSeo.js';
 
 interface OverallGames extends OverallRatingsMap {
   observedGames?: string[];
@@ -91,6 +92,11 @@ function GameDetailStatsPage({
   const displayName = formatGameKey(
     `${API_CONFIG.repositoryUrl}/${repo}/games/${gameKey}/${normalizedVersion}/`
   );
+  usePageSeo({
+    title: `${displayName} on ${hostLabel} — GGP.org`,
+    description: `Match statistics, role balance, top players, and recent matches for ${displayName} (${repo}/${gameKey} ${normalizedVersion}) on ${hostLabel}.`,
+    canonicalPath: `/view/${encodeURIComponent(host)}/games/${encodeURIComponent(repo)}/${encodeURIComponent(gameKey)}/${encodeURIComponent(normalizedVersion)}/`
+  });
   const overallUrl = `${API_CONFIG.databaseUrl}/statistics/${encodeURIComponent(hostHash)}/overall`;
 
   const [stats, setStats] = useState<GameStatisticsJson | null>(null);
@@ -576,6 +582,12 @@ export function GamesPage() {
 
 function ObservedGamesListPage({ host }: { host: string }) {
   const hostHash = resolveHostHash(host);
+  const hostLabel = resolveHostLabel(host);
+  usePageSeo({
+    title: `${hostLabel} Games — GGP.org`,
+    description: `Games played across General Game Playing matches on ${hostLabel}, with links to rulesets, role balance, and top players.`,
+    canonicalPath: `/view/${encodeURIComponent(host)}/games/`
+  });
   const statsUrl = `${API_CONFIG.databaseUrl}/statistics/${encodeURIComponent(hostHash)}/overall`;
   const [games, setGames] = useState<string[]>(() => {
     const cached = peekCachedJson<OverallGames>(statsUrl);

@@ -24,6 +24,7 @@ import {
   resolveHostLabel
 } from '../config.js';
 import { HostSelector, ViewerSubnav } from './MatchesPage.js';
+import { usePageSeo } from '../seo/usePageSeo.js';
 
 interface OverallStats {
   eloRank?: Record<string, number>;
@@ -99,8 +100,20 @@ export function PlayersPage() {
   const { host = 'tiltyard', playerName } = useParams();
   const navigate = useNavigate();
   const hostHash = resolveHostHash(host);
+  const hostLabel = resolveHostLabel(host);
   const isTiltyard = isTiltyardHost(hostHash);
   const isAllHosts = hostHash === 'all';
+  usePageSeo({
+    title: playerName
+      ? `${playerName} — ${hostLabel} Player Profile — GGP.org`
+      : `${hostLabel} Player Rankings — GGP.org`,
+    description: playerName
+      ? `Elo and Agon ratings, match history, and game performance for ${playerName} on ${hostLabel}.`
+      : `Explore Elo and Agon rankings and performance leaderboards for General Game Playing agents on ${hostLabel}.`,
+    canonicalPath: playerName
+      ? `/view/${encodeURIComponent(host)}/players/${encodeURIComponent(playerName)}/`
+      : `/view/${encodeURIComponent(host)}/players/`
+  });
   const overallUrl = `${API_CONFIG.databaseUrl}/statistics/${encodeURIComponent(hostHash)}/overall`;
   const detailUrl = playerName
     ? `${API_CONFIG.databaseUrl}/statistics/${encodeURIComponent(hostHash)}/players/${encodeURIComponent(playerName)}`

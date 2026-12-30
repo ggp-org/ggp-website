@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { cachedFetchJson } from '@ggp/ui';
 import { API_CONFIG } from '../config.js';
 import { DOCS_SECTIONS, DOC_PAGES, findDocByPathname } from '../docs/docsRegistry.js';
+import { CANONICAL_ORIGIN, usePageSeo } from '../seo/usePageSeo.js';
 
 interface OverallStats {
   matches?: number;
@@ -22,6 +23,45 @@ export function DocsPage() {
   const sidebarId = useId();
   const proseRef = useRef<HTMLDivElement | null>(null);
 
+  const canonicalUrl = `${CANONICAL_ORIGIN}${doc.path}`;
+  usePageSeo({
+    title: `${doc.title} — GGP.org Docs`,
+    description: doc.summary,
+    canonicalPath: doc.path,
+    ogType: 'article',
+    jsonLd: [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'TechArticle',
+        headline: doc.title,
+        description: doc.summary,
+        url: canonicalUrl,
+        mainEntityOfPage: canonicalUrl,
+        isPartOf: {
+          '@type': 'WebSite',
+          name: 'GGP.org',
+          url: `${CANONICAL_ORIGIN}/`
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: 'GGP.org',
+          url: `${CANONICAL_ORIGIN}/`
+        }
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'GGP.org', item: `${CANONICAL_ORIGIN}/` },
+          { '@type': 'ListItem', position: 2, name: 'Docs', item: `${CANONICAL_ORIGIN}/docs/` },
+          ...(doc.path !== '/docs/'
+            ? [{ '@type': 'ListItem', position: 3, name: doc.title, item: canonicalUrl }]
+            : [])
+        ]
+      }
+    ]
+  });
+
   // Close mobile nav & scroll to top when switching doc pages
   useEffect(() => {
     setMobileNavOpen(false);
@@ -29,16 +69,6 @@ export function DocsPage() {
       window.scrollTo({ top: 0 });
     }
   }, [doc.id]);
-
-  // Synchronize document title with current doc page
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const prevTitle = document.title;
-    document.title = `${doc.title} — GGP.org Docs`;
-    return () => {
-      document.title = prevTitle;
-    };
-  }, [doc.title]);
 
   // Populate live stats counts on /researchers/
   useEffect(() => {

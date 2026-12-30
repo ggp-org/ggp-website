@@ -2,6 +2,7 @@ import { Component, Suspense, lazy, useCallback, type ErrorInfo, type ReactNode 
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AppShell, buildBugReportUrl, useBugReportModal, type BugReportModalOverrides, type GgpSection } from '@ggp/ui';
 import { HomePage } from './pages/HomePage.js';
+import { usePageSeo } from './seo/usePageSeo.js';
 
 const MatchesPage = lazy(() => import('./pages/MatchesPage.js').then((m) => ({ default: m.MatchesPage })));
 const LiveMatchPage = lazy(() => import('./pages/LiveMatchPage.js').then((m) => ({ default: m.LiveMatchPage })));
@@ -83,6 +84,11 @@ function RouteFallback() {
 }
 
 function NotFoundPage() {
+  usePageSeo({
+    title: 'Page Not Found — GGP.org',
+    description: 'The requested page could not be found on GGP.org.',
+    noindex: true
+  });
   return (
     <section className="ggp-card ggp-stack" style={{ maxWidth: '38rem', margin: '2rem auto', textAlign: 'center' }}>
       <h1 style={{ margin: 0 }}>Page Not Found</h1>

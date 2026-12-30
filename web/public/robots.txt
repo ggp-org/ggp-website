@@ -1,1 +1,7 @@
 User-agent: *
+Allow: /
+Disallow: /ggp-sandbox.html
+Disallow: /ggp-sandbox.js
+Disallow: /kiosk/
+
+Sitemap: https://www.ggp.org/sitemap.xml

@@ -4,6 +4,7 @@ import { AlertBanner, MetricCard } from '@ggp/ui';
 import { API_CONFIG, resolveHostLabel } from '../config.js';
 import { HostSelector, ViewerSubnav } from './MatchesPage.js';
 import { HourlyMatchesChart, type HourlyMatchBucket } from '../components/HourlyMatchesChart.js';
+import { usePageSeo } from '../seo/usePageSeo.js';
 
 interface HostReport {
   host: string;
@@ -25,6 +26,13 @@ interface HostReport {
 
 export function ReportsPage() {
   const { host = 'tiltyard' } = useParams();
+  const hostLabel = resolveHostLabel(host);
+  usePageSeo({
+    title: `${hostLabel} 7-Day Activity Report — GGP.org`,
+    description: `Seven-day activity summary for ${hostLabel}: matches played, hourly activity breakdown, unique games, and active players.`,
+    canonicalPath: `/view/${encodeURIComponent(host)}/reports/`
+  });
+
   const [report, setReport] = useState<HostReport | null>(null);
   const [error, setError] = useState<string | null>(null);
 

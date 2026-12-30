@@ -10,6 +10,7 @@ import {
   renderGameState
 } from '@ggp/ui';
 import { API_CONFIG } from '../config.js';
+import { usePageSeo } from '../seo/usePageSeo.js';
 
 interface KioskGameMeta {
   gameName?: string;
@@ -22,6 +23,13 @@ interface KioskGameMeta {
 const BASE_META_URL = `${API_CONFIG.repositoryUrl}/base/games/metadata`;
 
 export function KioskPage() {
+  usePageSeo({
+    title: 'Game Kiosk — GGP.org',
+    description: 'Interactive GDL rulesheet and board visualizer preview for General Game Playing.',
+    canonicalPath: '/kiosk/',
+    noindex: true
+  });
+
   const [catalog, setCatalog] = useState<Record<string, KioskGameMeta>>(
     () => peekCachedJson<Record<string, KioskGameMeta>>(BASE_META_URL) ?? {}
   );

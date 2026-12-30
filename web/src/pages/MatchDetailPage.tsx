@@ -23,9 +23,10 @@ import {
   summarizeMatchErrors,
   usePlayerActivityMap
 } from '@ggp/ui';
-import { API_CONFIG, formatGameKey, parseGameRepoPath, resolveHostHash, resolveHostLabel } from '../config.js';
+import { API_CONFIG, KNOWN_HOSTS, formatGameKey, parseGameRepoPath, resolveHostHash, resolveHostLabel } from '../config.js';
 import { MatchErrorIcon } from '../components/MatchErrorIcon.js';
 import { ViewerSubnav } from './MatchesPage.js';
+import { usePageSeo } from '../seo/usePageSeo.js';
 
 interface FullMatchJson {
   matchId?: string;
@@ -356,6 +357,32 @@ export function MatchDetailPage() {
     match?.errors,
     Math.max(match?.playerNamesFromHost?.length ?? 0, resolvedRoles.length, moveRows[0]?.moves?.length ?? 0)
   );
+  const seoCanonicalHost = match
+    ? KNOWN_HOSTS.find((h) => h.hash === match.hashedMatchHostPK)?.slug ??
+      (isTiltyardMatch(match) ? 'tiltyard' : host)
+    : host;
+  const seoGameName = match ? formatGameKey(match.gameMetaURL) : '';
+  const seoPlayers = (match?.playerNamesFromHost ?? [])
+    .map((p) => (p ?? '').replace(/\uFFFD+/g, '').trim())
+    .filter(Boolean)
+    .join(' vs ');
+  const seoStatus =
+    lifecycleStatus === 'completed'
+      ? 'completed'
+      : lifecycleStatus === 'aborted'
+        ? 'aborted'
+        : lifecycleStatus === 'abandoned'
+          ? 'abandoned'
+          : 'in progress';
+  usePageSeo({
+    title: match
+      ? `${seoGameName} Match${seoPlayers ? ` (${seoPlayers})` : ''} — GGP.org`
+      : `Match ${matchId.slice(0, 12)} — GGP.org`,
+    description: match
+      ? `${seoGameName} match${seoPlayers ? ` between ${seoPlayers}` : ''} on ${resolveHostLabel(seoCanonicalHost)} (${seoStatus}, ${moveRows.length} ${moveRows.length === 1 ? 'move' : 'moves'}). Replay moves and inspect state step by step.`
+      : `Replay moves and inspect game states for a General Game Playing match on ${resolveHostLabel(host)}.`,
+    canonicalPath: `/view/${encodeURIComponent(seoCanonicalHost)}/matches/${encodeURIComponent(resolvedKey || matchId)}/`
+  });
 
   useEffect(() => {
     if (!showMoveAge) return;
