@@ -1158,7 +1158,7 @@ describe('ggp-website SPA', () => {
     }
   });
 
-  it('shows warning icon and errored player highlight in MatchesPage when hasErrors is true', async () => {
+  it('shows per-player error badges beside offending players in MatchesPage', async () => {
     const now = Date.now();
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -1169,20 +1169,61 @@ describe('ggp-website SPA', () => {
           json: async () => ({
             queryMatches: [
               {
-                matchURL: 'https://matches.ggp.org/matches/errkey123456/',
+                matchURL: 'https://matches.ggp.org/matches/detailedkey1/',
                 matchId: 'tiltyard.madBishops.1',
                 gameMetaURL: 'https://games.ggp.org/base/games/madBishops/v0/',
                 playerNamesFromHost: ['Webplayer-3', 'Webplayer-1'],
                 goalValues: [0, 100],
-                moveCount: 12,
+                moveCount: 60,
+                startTime: now - 30_000,
+                isCompleted: true,
+                hasErrors: true,
+                hasErrorsForPlayer: [true, false],
+                timeoutCountsForPlayer: [1, 0],
+                illegalCountsForPlayer: [30, 0],
+                commErrorCountsForPlayer: [0, 0]
+              },
+              {
+                matchURL: 'https://matches.ggp.org/matches/timeoutkey2/',
+                matchId: 'tiltyard.connectFour.2',
+                gameMetaURL: 'https://games.ggp.org/base/games/connectFour/v0/',
+                playerNamesFromHost: ['Webplayer-1', 'Webplayer-2'],
+                goalValues: [100, 0],
+                moveCount: 15,
                 startTime: now - 60_000,
                 isCompleted: true,
                 hasErrors: true,
-                hasErrorsForPlayer: [true, false]
+                hasErrorsForPlayer: [false, true],
+                timeoutCountsForPlayer: [0, 2],
+                illegalCountsForPlayer: [0, 0],
+                commErrorCountsForPlayer: [0, 0]
+              },
+              {
+                matchURL: 'https://matches.ggp.org/matches/legacykey3/',
+                matchId: 'tiltyard.checkers.3',
+                gameMetaURL: 'https://games.ggp.org/base/games/checkers/v0/',
+                playerNamesFromHost: ['Webplayer-0', 'Webplayer-3'],
+                goalValues: [100, 0],
+                moveCount: 22,
+                startTime: now - 90_000,
+                isCompleted: true,
+                hasErrors: true,
+                hasErrorsForPlayer: [false, true]
+              },
+              {
+                matchURL: 'https://matches.ggp.org/matches/fallbackkey4/',
+                matchId: 'tiltyard.nim1.4',
+                gameMetaURL: 'https://games.ggp.org/base/games/nim1/v0/',
+                playerNamesFromHost: ['Webplayer-0', 'Webplayer-1'],
+                goalValues: [50, 50],
+                moveCount: 8,
+                startTime: now - 110_000,
+                isCompleted: true,
+                hasErrors: true
               },
               {
                 matchURL: 'https://matches.ggp.org/matches/cleankey789/',
-                matchId: 'tiltyard.ticTacToe.2',
+                matchId: 'tiltyard.ticTacToe.5',
                 gameMetaURL: 'https://games.ggp.org/base/games/ticTacToe/v0/',
                 playerNamesFromHost: ['Webplayer-1', 'Webplayer-2'],
                 goalValues: [50, 50],
@@ -1200,21 +1241,45 @@ describe('ggp-website SPA', () => {
       return { ok: true, status: 200, json: async () => ({}) };
     }));
 
-    const { container } = render(
+    render(
       <MemoryRouter initialEntries={['/view/tiltyard/matches/']}>
         <App />
       </MemoryRouter>
     );
 
-    const errLink = await screen.findByRole('link', { name: /mad ?bishops/i });
-    const errRow = errLink.closest('tr')!;
-    expect(within(errRow).getByRole('img', { name: /Move errors \(Webplayer-3\)/i })).toBeInTheDocument();
-    expect(errRow.querySelector('.ggp-match-player-has-error')?.textContent).toBe('Webplayer-3');
+    const detailedRow = (await screen.findByRole('link', { name: /mad ?bishops/i })).closest('tr')!;
+    const detailedPlayersCell = detailedRow.querySelector('.ggp-match-players-cell')!;
+    const detailedSegments = detailedPlayersCell.querySelectorAll('.ggp-match-player-segment');
+    expect(detailedSegments[0].textContent).toContain('Webplayer-3');
+    expect(detailedSegments[0].querySelector('.ggp-match-player-list-err.is-illegal')?.textContent).toBe(
+      'Timed out + invalid'
+    );
+    expect(detailedSegments[0].querySelector('.ggp-match-player-list-err')?.getAttribute('title')).toBe(
+      'Webplayer-3: 1 timeout, 30 invalid moves'
+    );
+    expect(detailedSegments[1].querySelector('.ggp-match-player-list-err')).toBeNull();
+    expect(detailedRow.querySelector('.ggp-match-game-line .ggp-match-err-icon')).toBeNull();
+
+    const timeoutRow = screen.getByRole('link', { name: /connect ?four/i }).closest('tr')!;
+    const timeoutSegments = timeoutRow.querySelectorAll('.ggp-match-players-cell .ggp-match-player-segment');
+    expect(timeoutSegments[0].querySelector('.ggp-match-player-list-err')).toBeNull();
+    expect(timeoutSegments[1].querySelector('.ggp-match-player-list-err.is-timeout')?.textContent).toBe(
+      '2× timed out'
+    );
+
+    const legacyRow = screen.getByRole('link', { name: /checkers/i }).closest('tr')!;
+    const legacySegments = legacyRow.querySelectorAll('.ggp-match-players-cell .ggp-match-player-segment');
+    expect(legacySegments[0].querySelector('.ggp-match-player-list-err')).toBeNull();
+    expect(legacySegments[1].querySelector('.ggp-match-player-list-err.is-warning')?.textContent).toBe('Error');
+    expect(legacyRow.querySelector('.ggp-match-game-line .ggp-match-err-icon')).toBeNull();
+
+    const fallbackRow = screen.getByRole('link', { name: /nim1/i }).closest('tr')!;
+    expect(fallbackRow.querySelector('.ggp-match-game-line .ggp-match-err-icon')).not.toBeNull();
 
     const cleanRow = screen.getByRole('link', { name: /tic ?tac ?toe/i }).closest('tr')!;
     expect(cleanRow.querySelector('.ggp-match-err-icon')).toBeNull();
+    expect(cleanRow.querySelector('.ggp-match-player-list-err')).toBeNull();
     expect(cleanRow.querySelector('.ggp-match-player-has-error')).toBeNull();
-    expect(container.querySelectorAll('.ggp-match-err-icon')).toHaveLength(1);
   });
 
   it('shows timeout, illegal move, and connection error indicators on MatchDetailPage', async () => {

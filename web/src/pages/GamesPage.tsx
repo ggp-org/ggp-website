@@ -34,7 +34,13 @@ import {
   resolveHostLabel
 } from '../config.js';
 import { HostSelector, ViewerSubnav, formatMatchTime, shortMatchId } from './MatchesPage.js';
-import { MatchErrorIcon, buildMatchErrorIconTitle } from '../components/MatchErrorIcon.js';
+import {
+  MatchErrorIcon,
+  PlayerMatchErrorBadge,
+  buildMatchErrorIconTitle,
+  getPlayerListErrorDisplay,
+  hasAnyPerPlayerErrors
+} from '../components/MatchErrorIcon.js';
 
 interface OverallGames extends OverallRatingsMap {
   observedGames?: string[];
@@ -454,27 +460,30 @@ function GameDetailStatsPage({
                                 ? playerActivity.getTiltyardEntry(label)
                                 : playerActivity.getEntry(label)
                               : null;
-                              const hasErr = Boolean(m.hasErrorsForPlayer?.[idx]);
+                              const errInfo = getPlayerListErrorDisplay(label, idx, m);
                               return (
-                                <span key={`${idx}-${label}`}>
+                                <span key={`${idx}-${label}`} className="ggp-match-player-segment">
                                   {idx > 0 ? ' vs ' : null}
-                                  {entry ? (
-                                    <PlayerStatusDot status={entry.status} lastActiveAt={entry.lastActiveAt} size="sm" />
-                                  ) : null}
-                                  <span
-                                    className={hasErr ? 'ggp-match-player-has-error' : undefined}
-                                    title={hasErr ? `${label} had a timeout, illegal move, or connection error` : undefined}
-                                  >
-                                    {label}
+                                  <span className="ggp-match-player-unit">
+                                    {entry ? (
+                                      <PlayerStatusDot status={entry.status} lastActiveAt={entry.lastActiveAt} size="sm" />
+                                    ) : null}
+                                    <span
+                                      className={errInfo ? `ggp-match-player-has-error is-${errInfo.kind}` : undefined}
+                                      title={errInfo?.tooltip}
+                                    >
+                                      {label}
+                                    </span>
+                                    {g}
+                                    {errInfo ? <PlayerMatchErrorBadge info={errInfo} /> : null}
                                   </span>
-                                  {g}
                                 </span>
                               );
                             })}
                           </>
                         );
-                  const hasMatchErrors = Boolean(m.hasErrors || m.hasErrorsForPlayer?.some(Boolean));
-                  const errorTitle = hasMatchErrors
+                  const hasFallbackMatchError = Boolean(m.hasErrors) && !hasAnyPerPlayerErrors(m);
+                  const errorTitle = hasFallbackMatchError
                     ? buildMatchErrorIconTitle(m.playerNamesFromHost, m.hasErrorsForPlayer)
                     : '';
                   const lifecycle = getMatchLifecycleStatus(m);
@@ -504,7 +513,7 @@ function GameDetailStatsPage({
                             #{shortId}
                           </span>
                         ) : null}
-                        {hasMatchErrors ? (
+                        {hasFallbackMatchError ? (
                           <MatchErrorIcon kind="warning" title={errorTitle} ariaLabel={errorTitle} />
                         ) : null}
                         {statusTag ? (

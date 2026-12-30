@@ -15,7 +15,13 @@ import {
   type PlayerActivityLookup
 } from '@ggp/ui';
 import { API_CONFIG, KNOWN_HOSTS, formatGameKey, resolveHostHash, resolveHostLabel } from '../config.js';
-import { MatchErrorIcon, buildMatchErrorIconTitle } from '../components/MatchErrorIcon.js';
+import {
+  MatchErrorIcon,
+  PlayerMatchErrorBadge,
+  buildMatchErrorIconTitle,
+  getPlayerListErrorDisplay,
+  hasAnyPerPlayerErrors
+} from '../components/MatchErrorIcon.js';
 
 export interface CondensedMatch {
   matchURL?: string;
@@ -33,6 +39,9 @@ export interface CondensedMatch {
   hasErrors?: boolean;
   hasErrorsForPlayer?: boolean[];
   allErrorsForPlayer?: boolean[];
+  timeoutCountsForPlayer?: number[];
+  illegalCountsForPlayer?: number[];
+  commErrorCountsForPlayer?: number[];
 }
 
 interface QueryResponse {
@@ -159,23 +168,23 @@ export function renderPlayersList(
           ? playerActivity.getTiltyardEntry(name)
           : playerActivity.getEntry(name)
         : null;
-    const hasErr = Boolean(match.hasErrorsForPlayer?.[idx]);
     const displayName = name || 'Anonymous';
+    const errInfo = getPlayerListErrorDisplay(displayName, idx, match);
     const playerClasses = [
       isWinner ? 'ggp-match-winner' : '',
-      hasErr ? 'ggp-match-player-has-error' : ''
+      errInfo ? `ggp-match-player-has-error is-${errInfo.kind}` : ''
     ]
       .filter(Boolean)
       .join(' ');
     return (
-      <span key={`${name || 'anon'}-${idx}`}>
+      <span key={`${name || 'anon'}-${idx}`} className="ggp-match-player-segment">
         {idx > 0 ? <span className="ggp-match-vs"> vs </span> : null}
-        {entry ? <PlayerStatusDot status={entry.status} lastActiveAt={entry.lastActiveAt} size="sm" /> : null}
-        <span
-          className={playerClasses || undefined}
-          title={hasErr ? `${displayName} had a timeout, illegal move, or connection error` : undefined}
-        >
-          {displayName}
+        <span className="ggp-match-player-unit">
+          {entry ? <PlayerStatusDot status={entry.status} lastActiveAt={entry.lastActiveAt} size="sm" /> : null}
+          <span className={playerClasses || undefined} title={errInfo?.tooltip}>
+            {displayName}
+          </span>
+          {errInfo ? <PlayerMatchErrorBadge info={errInfo} /> : null}
         </span>
       </span>
     );
@@ -466,8 +475,8 @@ export function MatchesPage() {
                   typeof m.moveCount === 'number' && m.moveCount > 0
                     ? `${m.moveCount} ${m.moveCount === 1 ? 'move' : 'moves'}`
                     : null;
-                const hasMatchErrors = Boolean(m.hasErrors || m.hasErrorsForPlayer?.some(Boolean));
-                const errorTitle = hasMatchErrors
+                const hasFallbackMatchError = Boolean(m.hasErrors) && !hasAnyPerPlayerErrors(m);
+                const errorTitle = hasFallbackMatchError
                   ? buildMatchErrorIconTitle(m.playerNamesFromHost, m.hasErrorsForPlayer)
                   : '';
                 return (
@@ -484,7 +493,7 @@ export function MatchesPage() {
                           #{shortId}
                         </span>
                       ) : null}
-                      {hasMatchErrors ? (
+                      {hasFallbackMatchError ? (
                         <MatchErrorIcon kind="warning" title={errorTitle} ariaLabel={errorTitle} />
                       ) : null}
                       {statusTag ? (

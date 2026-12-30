@@ -43,6 +43,9 @@ export interface CondensedGameMatch {
   goalValues?: number[];
   hasErrors?: boolean;
   hasErrorsForPlayer?: boolean[];
+  timeoutCountsForPlayer?: number[];
+  illegalCountsForPlayer?: number[];
+  commErrorCountsForPlayer?: number[];
   tournamentNameFromHost?: string;
 }
 

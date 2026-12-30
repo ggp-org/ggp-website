@@ -1016,10 +1016,45 @@
   color: var(--ggp-warning-border);
 }
 
+.ggp-match-player-unit {
+  white-space: nowrap;
+}
+
 .ggp-match-player-has-error {
   color: var(--ggp-warning-text);
-  text-decoration: underline dotted color-mix(in srgb, var(--ggp-warning-border) 65%, transparent);
-  text-underline-offset: 2px;
+  font-weight: 500;
+}
+
+.ggp-match-player-has-error.is-illegal {
+  color: var(--ggp-danger-text);
+}
+
+.ggp-match-player-list-err {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18rem;
+  margin-inline-start: 0.28rem;
+  padding: 0.03rem 0.34rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  vertical-align: middle;
+  border: 1px solid color-mix(in srgb, var(--ggp-warning-border) 48%, transparent);
+  background: var(--ggp-warning-bg);
+  color: var(--ggp-warning-text);
+}
+
+.ggp-match-player-list-err.is-illegal {
+  border-color: color-mix(in srgb, var(--ggp-danger-border) 48%, transparent);
+  background: var(--ggp-danger-bg);
+  color: var(--ggp-danger-text);
+}
+
+.ggp-match-player-list-err .ggp-match-err-icon svg {
+  width: 10px;
+  height: 10px;
 }
 
 .ggp-match-player-err-tag {
@@ -1968,6 +2003,29 @@ dialog.ggp-shortcuts-dialog::backdrop {
     text-overflow: ellipsis;
     white-space: nowrap;
     min-inline-size: 0;
+  }
+
+  .ggp-match-mobile-sub:has(.ggp-match-player-list-err) {
+    flex-wrap: wrap;
+    row-gap: 0.08rem;
+  }
+
+  .ggp-match-mobile-players:has(.ggp-match-player-list-err) {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .ggp-match-player-list-err {
+    margin-inline-start: 0.2rem;
+    padding: 0.01rem 0.26rem;
+    font-size: 0.61rem;
+    gap: 0.14rem;
+  }
+
+  .ggp-match-player-list-err .ggp-match-err-icon svg {
+    width: 9px;
+    height: 9px;
   }
 
   .ggp-match-mobile-moves {
