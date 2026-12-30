@@ -1211,6 +1211,58 @@ describe('Site search ranking signals', () => {
     expect(badge?.querySelector('[aria-hidden="true"]')).toBeNull();
   });
 
+  it('classifies and summarizes match timeout, illegal move, and connection errors', async () => {
+    const {
+      classifyMatchError,
+      formatErrorSummaryShort,
+      formatErrorSummaryVerbose,
+      summarizeMatchErrors
+    } = await import('../index.js');
+
+    expect(classifyMatchError('')).toBeNull();
+    expect(classifyMatchError('   ')).toBeNull();
+
+    const to = classifyMatchError('TO');
+    expect(to?.kind).toBe('timeout');
+    expect(to?.label).toBe('Timed out');
+    expect(to?.tooltip).toContain('Did not respond in time');
+
+    const il = classifyMatchError('IL gnatcatcher');
+    expect(il?.kind).toBe('illegal');
+    expect(il?.label).toBe('Illegal');
+    expect(il?.detail).toBe('gnatcatcher');
+    expect(il?.tooltip).toContain('gnatcatcher');
+
+    const ceHttp = classifyMatchError('CE HTTP 500');
+    expect(ceHttp?.kind).toBe('comm');
+    expect(ceHttp?.label).toBe('HTTP 500');
+
+    const cePlain = classifyMatchError('CE');
+    expect(cePlain?.kind).toBe('comm');
+    expect(cePlain?.label).toBe('Conn error');
+
+    const summary = summarizeMatchErrors(
+      [
+        ['', ''],
+        ['TO', ''],
+        ['IL gnatcatcher', ''],
+        ['IL ( mark 1 1 )', 'CE HTTP 502']
+      ],
+      2
+    );
+    expect(summary.total).toBe(4);
+    expect(summary.timeoutCount).toBe(1);
+    expect(summary.illegalCount).toBe(2);
+    expect(summary.commCount).toBe(1);
+    expect(summary.byPlayer[0]).toEqual({ total: 3, timeoutCount: 1, illegalCount: 2, commCount: 0, otherCount: 0 });
+    expect(summary.byPlayer[1]).toEqual({ total: 1, timeoutCount: 0, illegalCount: 0, commCount: 1, otherCount: 0 });
+    expect(formatErrorSummaryShort(summary.byPlayer[0]!)).toBe('1 timeout · 2 illegal');
+    expect(formatErrorSummaryVerbose(summary.byPlayer[0]!)).toBe(
+      '1 timeout, 2 illegal moves (random legal moves substituted)'
+    );
+    expect(formatErrorSummaryShort(summary.byPlayer[1]!)).toBe('1 conn err');
+  });
+
   it('builds GitHub bug report URLs with repo routing, compact environment, truncation, and custom fields', async () => {
     const { buildBugReportUrl, formatBugReportEnvironment, inferBugReportRepo } = await import('../index.js');
 

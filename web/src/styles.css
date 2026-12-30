@@ -998,6 +998,100 @@
   opacity: 0.48;
 }
 
+.ggp-match-err-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 1;
+  vertical-align: middle;
+  color: var(--ggp-warning-border);
+}
+
+.ggp-match-err-icon.is-illegal {
+  color: var(--ggp-danger-border);
+}
+
+.ggp-match-err-icon.is-timeout {
+  color: var(--ggp-warning-border);
+}
+
+.ggp-match-player-has-error {
+  color: var(--ggp-warning-text);
+  text-decoration: underline dotted color-mix(in srgb, var(--ggp-warning-border) 65%, transparent);
+  text-underline-offset: 2px;
+}
+
+.ggp-match-player-err-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.04rem 0.36rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  border: 1px solid color-mix(in srgb, var(--ggp-warning-border) 45%, transparent);
+  background: var(--ggp-warning-bg);
+  color: var(--ggp-warning-text);
+}
+
+.ggp-match-player-err-tag.is-illegal {
+  border-color: color-mix(in srgb, var(--ggp-danger-border) 45%, transparent);
+  background: var(--ggp-danger-bg);
+  color: var(--ggp-danger-text);
+}
+
+.ggp-match-player-err-tag .ggp-match-err-icon svg {
+  width: 11px;
+  height: 11px;
+}
+
+.ggp-move-cell-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+}
+
+.ggp-move-cell-err.is-timeout {
+  background: color-mix(in srgb, var(--ggp-warning-bg) 55%, transparent);
+}
+
+.ggp-move-cell-err.is-illegal,
+.ggp-move-cell-err.is-comm,
+.ggp-move-cell-err.is-other {
+  background: color-mix(in srgb, var(--ggp-danger-bg) 55%, transparent);
+}
+
+.ggp-move-err-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.04rem 0.32rem;
+  border-radius: 999px;
+  font-size: 0.67rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  border: 1px solid color-mix(in srgb, var(--ggp-warning-border) 42%, transparent);
+  background: var(--ggp-warning-bg);
+  color: var(--ggp-warning-text);
+}
+
+.ggp-move-err-pill.is-illegal,
+.ggp-move-err-pill.is-comm,
+.ggp-move-err-pill.is-other {
+  border-color: color-mix(in srgb, var(--ggp-danger-border) 42%, transparent);
+  background: var(--ggp-danger-bg);
+  color: var(--ggp-danger-text);
+}
+
+.ggp-move-err-pill .ggp-match-err-icon svg {
+  width: 10px;
+  height: 10px;
+}
+
 dialog.ggp-shortcuts-dialog {
   inline-size: min(440px, calc(100dvw - 2rem));
   max-block-size: calc(100dvh - 3rem);

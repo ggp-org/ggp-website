@@ -70,12 +70,20 @@ export {
 } from './stats/gameStats.js';
 export {
   MATCH_ABANDONED_IDLE_MS,
+  classifyMatchError,
+  formatErrorSummaryShort,
+  formatErrorSummaryVerbose,
   getMatchLastActivityMs,
   getMatchLifecycleStatus,
   isMatchAbandoned,
   isMatchInProgress,
+  summarizeMatchErrors,
+  type ClassifiedMatchError,
+  type MatchErrorKind,
+  type MatchErrorsSummary,
   type MatchLifecycleStatus,
-  type MatchStatusInput
+  type MatchStatusInput,
+  type PlayerErrorSummary
 } from './stats/matchStatus.js';
 export {
   SandboxedBoardFrame,

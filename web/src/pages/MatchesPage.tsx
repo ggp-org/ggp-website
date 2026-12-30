@@ -15,6 +15,7 @@ import {
   type PlayerActivityLookup
 } from '@ggp/ui';
 import { API_CONFIG, KNOWN_HOSTS, formatGameKey, resolveHostHash, resolveHostLabel } from '../config.js';
+import { MatchErrorIcon, buildMatchErrorIconTitle } from '../components/MatchErrorIcon.js';
 
 export interface CondensedMatch {
   matchURL?: string;
@@ -30,6 +31,8 @@ export interface CondensedMatch {
   isAborted?: boolean;
   moveCount?: number;
   hasErrors?: boolean;
+  hasErrorsForPlayer?: boolean[];
+  allErrorsForPlayer?: boolean[];
 }
 
 interface QueryResponse {
@@ -156,11 +159,24 @@ export function renderPlayersList(
           ? playerActivity.getTiltyardEntry(name)
           : playerActivity.getEntry(name)
         : null;
+    const hasErr = Boolean(match.hasErrorsForPlayer?.[idx]);
+    const displayName = name || 'Anonymous';
+    const playerClasses = [
+      isWinner ? 'ggp-match-winner' : '',
+      hasErr ? 'ggp-match-player-has-error' : ''
+    ]
+      .filter(Boolean)
+      .join(' ');
     return (
       <span key={`${name || 'anon'}-${idx}`}>
         {idx > 0 ? <span className="ggp-match-vs"> vs </span> : null}
         {entry ? <PlayerStatusDot status={entry.status} lastActiveAt={entry.lastActiveAt} size="sm" /> : null}
-        <span className={isWinner ? 'ggp-match-winner' : undefined}>{name || 'Anonymous'}</span>
+        <span
+          className={playerClasses || undefined}
+          title={hasErr ? `${displayName} had a timeout, illegal move, or connection error` : undefined}
+        >
+          {displayName}
+        </span>
       </span>
     );
   });
@@ -450,6 +466,10 @@ export function MatchesPage() {
                   typeof m.moveCount === 'number' && m.moveCount > 0
                     ? `${m.moveCount} ${m.moveCount === 1 ? 'move' : 'moves'}`
                     : null;
+                const hasMatchErrors = Boolean(m.hasErrors || m.hasErrorsForPlayer?.some(Boolean));
+                const errorTitle = hasMatchErrors
+                  ? buildMatchErrorIconTitle(m.playerNamesFromHost, m.hasErrorsForPlayer)
+                  : '';
                 return (
                   <div className="ggp-match-primary">
                     <div className="ggp-match-game-line">
@@ -463,6 +483,9 @@ export function MatchesPage() {
                         <span className="ggp-match-id" title={`Match ID: ${matchKey}`}>
                           #{shortId}
                         </span>
+                      ) : null}
+                      {hasMatchErrors ? (
+                        <MatchErrorIcon kind="warning" title={errorTitle} ariaLabel={errorTitle} />
                       ) : null}
                       {statusTag ? (
                         <span

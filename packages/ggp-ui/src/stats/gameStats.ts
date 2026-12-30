@@ -41,6 +41,8 @@ export interface CondensedGameMatch {
   lastUpdated?: number;
   playerNamesFromHost?: string[];
   goalValues?: number[];
+  hasErrors?: boolean;
+  hasErrorsForPlayer?: boolean[];
   tournamentNameFromHost?: string;
 }
 

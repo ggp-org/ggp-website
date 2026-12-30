@@ -1157,4 +1157,119 @@ describe('ggp-website SPA', () => {
       consoleSpy.mockRestore();
     }
   });
+
+  it('shows warning icon and errored player highlight in MatchesPage when hasErrors is true', async () => {
+    const now = Date.now();
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/query/filter,recent,')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            queryMatches: [
+              {
+                matchURL: 'https://matches.ggp.org/matches/errkey123456/',
+                matchId: 'tiltyard.madBishops.1',
+                gameMetaURL: 'https://games.ggp.org/base/games/madBishops/v0/',
+                playerNamesFromHost: ['Webplayer-3', 'Webplayer-1'],
+                goalValues: [0, 100],
+                moveCount: 12,
+                startTime: now - 60_000,
+                isCompleted: true,
+                hasErrors: true,
+                hasErrorsForPlayer: [true, false]
+              },
+              {
+                matchURL: 'https://matches.ggp.org/matches/cleankey789/',
+                matchId: 'tiltyard.ticTacToe.2',
+                gameMetaURL: 'https://games.ggp.org/base/games/ticTacToe/v0/',
+                playerNamesFromHost: ['Webplayer-1', 'Webplayer-2'],
+                goalValues: [50, 50],
+                moveCount: 9,
+                startTime: now - 120_000,
+                isCompleted: true,
+                hasErrors: false,
+                hasErrorsForPlayer: [false, false]
+              }
+            ],
+            queryCursor: ''
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    }));
+
+    const { container } = render(
+      <MemoryRouter initialEntries={['/view/tiltyard/matches/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    const errLink = await screen.findByRole('link', { name: /mad ?bishops/i });
+    const errRow = errLink.closest('tr')!;
+    expect(within(errRow).getByRole('img', { name: /Move errors \(Webplayer-3\)/i })).toBeInTheDocument();
+    expect(errRow.querySelector('.ggp-match-player-has-error')?.textContent).toBe('Webplayer-3');
+
+    const cleanRow = screen.getByRole('link', { name: /tic ?tac ?toe/i }).closest('tr')!;
+    expect(cleanRow.querySelector('.ggp-match-err-icon')).toBeNull();
+    expect(cleanRow.querySelector('.ggp-match-player-has-error')).toBeNull();
+    expect(container.querySelectorAll('.ggp-match-err-icon')).toHaveLength(1);
+  });
+
+  it('shows timeout, illegal move, and connection error indicators on MatchDetailPage', async () => {
+    const now = Date.now();
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/matches/errmatchkey/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            matchId: 'tiltyard.madBishops.err',
+            gameMetaURL: 'https://games.ggp.org/base/games/madBishops/v0/',
+            playerNamesFromHost: ['Webplayer-3', 'Webplayer-1'],
+            gameRoleNames: ['white', 'black'],
+            goalValues: [0, 100],
+            isCompleted: true,
+            isAborted: false,
+            startTime: now - 120_000,
+            stateTimes: [now - 120_000, now - 110_000, now - 100_000, now - 90_000],
+            states: ['()', '(s 1)', '(s 2)', '(s 3)'],
+            moves: [
+              ['(move 1)', 'noop'],
+              ['(move 2)', 'noop'],
+              ['noop', '(move 3)']
+            ],
+            errors: [
+              ['', ''],
+              ['TO', ''],
+              ['IL gnatcatcher', ''],
+              ['', 'CE HTTP 500']
+            ]
+          })
+        };
+      }
+      if (url.includes('/query/filterLog,')) {
+        return { ok: true, status: 200, json: async () => ({ playerLogs: [] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    }));
+
+    render(
+      <MemoryRouter initialEntries={['/view/tiltyard/matches/errmatchkey/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    const summary = await screen.findByLabelText('Match summary');
+    expect(within(summary).getByText('1 timeout · 1 illegal')).toBeInTheDocument();
+    expect(within(summary).getByText('1 conn err')).toBeInTheDocument();
+
+    const movesSection = screen.getByLabelText('Move history');
+    expect(within(movesSection).getByText('Timed out')).toBeInTheDocument();
+    expect(within(movesSection).getByText('Illegal')).toBeInTheDocument();
+    expect(within(movesSection).getByText('HTTP 500')).toBeInTheDocument();
+    expect(within(movesSection).getByTitle(/gnatcatcher/)).toBeInTheDocument();
+  });
 });

@@ -9,7 +9,10 @@ import {
   StatusBadge,
   cachedFetchJson,
   cachedFetchText,
+  classifyMatchError,
   extractMatchKeyFromUrl,
+  formatErrorSummaryShort,
+  formatErrorSummaryVerbose,
   gdlStateToXml,
   getMatchLastActivityMs,
   getMatchLifecycleStatus,
@@ -17,9 +20,11 @@ import {
   isTiltyardHost,
   isTiltyardMatch,
   renderGameState,
+  summarizeMatchErrors,
   usePlayerActivityMap
 } from '@ggp/ui';
 import { API_CONFIG, formatGameKey, parseGameRepoPath, resolveHostHash, resolveHostLabel } from '../config.js';
+import { MatchErrorIcon } from '../components/MatchErrorIcon.js';
 import { ViewerSubnav } from './MatchesPage.js';
 
 interface FullMatchJson {
@@ -35,6 +40,7 @@ interface FullMatchJson {
   stateTimes?: number[];
   states?: string[];
   moves?: string[][];
+  errors?: string[][];
   matchHostPK?: string;
   matchHostSignature?: string;
 }
@@ -46,6 +52,7 @@ interface SearchMatchesResponse {
 interface MoveRow {
   stepIndex: number;
   moves: string[];
+  errors: string[];
   timestampMs?: number;
 }
 
@@ -334,13 +341,18 @@ export function MatchDetailPage() {
   const moveRows: MoveRow[] = (match?.moves ?? []).map((moves, idx) => {
     const rawTs = match?.stateTimes?.[idx + 1];
     const timestampMs = typeof rawTs === 'number' && Number.isFinite(rawTs) && rawTs > 0 ? rawTs : undefined;
-    return { stepIndex: idx + 1, moves, timestampMs };
+    const errors = Array.isArray(match?.errors?.[idx + 1]) ? (match.errors[idx + 1] ?? []) : [];
+    return { stepIndex: idx + 1, moves, errors, timestampMs };
   });
   const hasMoveTimes = moveRows.some((r) => typeof r.timestampMs === 'number');
   const showMoveAge = Boolean(
     match && hasMoveTimes && (isOngoing || (lastActivityMs !== null && nowMs - lastActivityMs < MATCH_ABANDONED_IDLE_MS))
   );
   const resolvedRoles = match?.gameRoleNames?.length ? match.gameRoleNames : metaRoleNames;
+  const errorSummary = summarizeMatchErrors(
+    match?.errors,
+    Math.max(match?.playerNamesFromHost?.length ?? 0, resolvedRoles.length, moveRows[0]?.moves?.length ?? 0)
+  );
 
   useEffect(() => {
     if (!showMoveAge) return;
@@ -611,6 +623,13 @@ export function MatchDetailPage() {
                   ? playerActivity.getTiltyardEntry(name)
                   : playerActivity.getEntry(name)
                 : null;
+              const pErr = errorSummary.byPlayer[idx];
+              const pErrShort = pErr && pErr.total > 0 ? formatErrorSummaryShort(pErr) : '';
+              const pErrVerbose = pErr && pErr.total > 0 ? `${name}: ${formatErrorSummaryVerbose(pErr)}` : '';
+              const pErrKind =
+                pErr && pErr.illegalCount === 0 && pErr.commCount === 0 && pErr.otherCount === 0
+                  ? 'timeout'
+                  : 'illegal';
               return (
                 <span key={`${name}-${idx}`} className="ggp-badge ggp-match-player-pill">
                   {entry ? (
@@ -633,6 +652,16 @@ export function MatchDetailPage() {
                   ) : null}
                   {typeof score === 'number' ? (
                     <span className="ggp-match-pill-score">· {score}</span>
+                  ) : null}
+                  {pErrShort ? (
+                    <span
+                      className={`ggp-match-player-err-tag is-${pErrKind}`}
+                      title={pErrVerbose}
+                      aria-label={pErrVerbose}
+                    >
+                      <MatchErrorIcon kind={pErrKind} />
+                      <span>{pErrShort}</span>
+                    </span>
                   ) : null}
                 </span>
               );
@@ -760,14 +789,26 @@ export function MatchDetailPage() {
                   <thead>
                     <tr>
                       <th scope="col">#</th>
-                      {playerColumns.map((col, i) => (
-                        <th key={i} scope="col">
-                          <span className="ggp-move-col-head">
-                            <span>{col.label}</span>
-                            {col.role ? <span className="ggp-move-col-role">{col.role}</span> : null}
-                          </span>
-                        </th>
-                      ))}
+                      {playerColumns.map((col, i) => {
+                        const colErr = errorSummary.byPlayer[i];
+                        const colErrTitle =
+                          colErr && colErr.total > 0 ? `${col.label}: ${formatErrorSummaryVerbose(colErr)}` : '';
+                        const colErrKind =
+                          colErr && colErr.illegalCount === 0 && colErr.commCount === 0 && colErr.otherCount === 0
+                            ? 'timeout'
+                            : 'illegal';
+                        return (
+                          <th key={i} scope="col">
+                            <span className="ggp-move-col-head">
+                              <span>{col.label}</span>
+                              {col.role ? <span className="ggp-move-col-role">{col.role}</span> : null}
+                              {colErr && colErr.total > 0 ? (
+                                <MatchErrorIcon kind={colErrKind} title={colErrTitle} ariaLabel={colErrTitle} />
+                              ) : null}
+                            </span>
+                          </th>
+                        );
+                      })}
                       {showMoveAge ? (
                         <th scope="col" className="ggp-move-age-col">
                           When
@@ -805,10 +846,29 @@ export function MatchDetailPage() {
                           {playerColumns.map((_, i) => {
                             const moveText = row.moves[i] ?? '—';
                             const isNoop = moveText.trim().toLowerCase() === 'noop';
+                            const classifiedErr = classifyMatchError(row.errors[i]);
                             return (
-                              <td key={i}>
-                                <span className={isNoop ? 'ggp-mono ggp-move-noop' : 'ggp-mono'}>
-                                  {moveText}
+                              <td
+                                key={i}
+                                className={
+                                  classifiedErr ? `ggp-move-cell-err is-${classifiedErr.kind}` : undefined
+                                }
+                              >
+                                <span className="ggp-move-cell-content">
+                                  <span className={isNoop ? 'ggp-mono ggp-move-noop' : 'ggp-mono'}>
+                                    {moveText}
+                                  </span>
+                                  {classifiedErr ? (
+                                    <span
+                                      className={`ggp-move-err-pill is-${classifiedErr.kind}`}
+                                      title={classifiedErr.tooltip}
+                                    >
+                                      <MatchErrorIcon
+                                        kind={classifiedErr.kind === 'timeout' ? 'timeout' : 'illegal'}
+                                      />
+                                      <span>{classifiedErr.label}</span>
+                                    </span>
+                                  ) : null}
                                 </span>
                               </td>
                             );
