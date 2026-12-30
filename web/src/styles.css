@@ -1398,6 +1398,175 @@ dialog.ggp-shortcuts-dialog::backdrop {
   overflow-wrap: anywhere;
 }
 
+.ggp-hourly-chart-card {
+  background: var(--ggp-surface);
+  border: 1px solid var(--ggp-border-subtle);
+  border-radius: var(--ggp-radius-lg);
+  padding: var(--ggp-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-inline-size: 0;
+}
+
+.ggp-hourly-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem 0.9rem;
+}
+
+.ggp-hourly-chart-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--ggp-text);
+}
+
+.ggp-hourly-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ggp-hourly-legend-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  padding: 0.24rem 0.58rem;
+  border-radius: 999px;
+  border: 1px solid var(--ggp-border-subtle);
+  background: var(--ggp-surface-subtle);
+  color: var(--ggp-text);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: opacity 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.ggp-hourly-legend-btn:hover {
+  border-color: var(--ggp-border);
+}
+
+.ggp-hourly-legend-btn.is-muted {
+  opacity: 0.42;
+}
+
+.ggp-hourly-legend-swatch {
+  display: inline-block;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.ggp-hourly-legend-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  color: var(--ggp-text);
+}
+
+.ggp-hourly-legend-reset {
+  border: 0;
+  background: transparent;
+  color: var(--ggp-accent);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.2rem 0.35rem;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ggp-hourly-chart-readout {
+  min-block-size: 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem 0.75rem;
+  font-size: 0.8rem;
+  color: var(--ggp-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ggp-hourly-readout-time {
+  color: var(--ggp-text);
+  font-weight: 600;
+}
+
+.ggp-hourly-readout-total {
+  color: var(--ggp-text);
+  font-weight: 650;
+}
+
+.ggp-hourly-readout-breakdown {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+}
+
+.ggp-hourly-readout-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.ggp-hourly-readout-item strong,
+.ggp-hourly-readout-peak strong {
+  color: var(--ggp-text);
+}
+
+.ggp-hourly-chart-svg {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  overflow: hidden;
+  touch-action: pan-y;
+  border-radius: var(--ggp-radius-sm);
+}
+
+.ggp-hourly-chart-svg:focus-visible {
+  outline: 2px solid var(--ggp-focus-ring);
+  outline-offset: 4px;
+}
+
+.ggp-hourly-axis-label {
+  font-size: 10px;
+  fill: var(--ggp-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .ggp-hourly-chart-card {
+    padding: 0.75rem 0.6rem;
+    gap: 0.5rem;
+  }
+
+  .ggp-hourly-chart-title {
+    font-size: 0.94rem;
+  }
+
+  .ggp-hourly-legend-btn {
+    padding: 0.2rem 0.45rem;
+    font-size: 0.72rem;
+    gap: 0.28rem;
+  }
+
+  .ggp-hourly-chart-readout {
+    font-size: 0.74rem;
+    min-block-size: 2.2rem;
+  }
+
+  .ggp-hourly-axis-label {
+    font-size: 11px;
+  }
+}
+
 /* Responsive CSS rating bar chart + collapsible wrapper */
 .ggp-chart-details {
   border: 1px solid var(--ggp-border-subtle);

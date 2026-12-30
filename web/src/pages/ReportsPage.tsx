@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { AlertBanner, MetricCard } from '@ggp/ui';
 import { API_CONFIG, resolveHostLabel } from '../config.js';
 import { HostSelector, ViewerSubnav } from './MatchesPage.js';
+import { HourlyMatchesChart, type HourlyMatchBucket } from '../components/HourlyMatchesChart.js';
 
 interface HostReport {
   host: string;
@@ -10,6 +11,8 @@ interface HostReport {
   generatedAt: number;
   windowDays: number;
   totalMatches: number;
+  completedMatches?: number;
+  inProgressMatches?: number;
   abortedMatches: number;
   abandonedMatches: number;
   scrambledMatches: number;
@@ -17,6 +20,7 @@ interface HostReport {
   uniqueGames: number;
   uniquePlayers: number;
   playerHours: number;
+  hourlyBuckets?: HourlyMatchBucket[];
 }
 
 export function ReportsPage() {
@@ -76,6 +80,21 @@ export function ReportsPage() {
               value={report.latestStartTime ? new Date(report.latestStartTime).toLocaleDateString() : '—'}
             />
           </section>
+          {report.hourlyBuckets && report.hourlyBuckets.length > 0 ? (
+            <HourlyMatchesChart
+              buckets={report.hourlyBuckets}
+              totals={
+                typeof report.completedMatches === 'number' && typeof report.inProgressMatches === 'number'
+                  ? {
+                      completed: report.completedMatches,
+                      inProgress: report.inProgressMatches,
+                      abandoned: report.abandonedMatches,
+                      aborted: report.abortedMatches
+                    }
+                  : undefined
+              }
+            />
+          ) : null}
           <p className="ggp-mono ggp-report-meta">
             Host PK hash: {report.hashedMatchHostPK} · Generated {new Date(report.generatedAt).toLocaleString()}
           </p>

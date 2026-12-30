@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearGgpCache } from '@ggp/ui';
@@ -83,22 +83,35 @@ describe('ggp-website SPA', () => {
     expect(screen.getByText('Completed')).toBeInTheDocument();
   });
 
-  it('renders ReportsPage with clean copy and host summary', async () => {
+  it('renders ReportsPage with clean copy, host summary, and interactive 168-hour bar chart', async () => {
+    const oneHour = 3_600_000;
+    const baseHour = 1_700_000_000_000 - (1_700_000_000_000 % oneHour);
+    const hourlyBuckets = Array.from({ length: 168 }, (_, i) => ({
+      hourStartMs: baseHour - (167 - i) * oneHour,
+      completed: i === 0 ? 3 : i === 167 ? 5 : 0,
+      inProgress: i === 167 ? 2 : 0,
+      abandoned: i === 50 ? 1 : 0,
+      aborted: i === 167 ? 1 : 0
+    }));
+
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
         host: 'tiltyard',
         hashedMatchHostPK: '90bd08a7df7b8113a45f1e537c1853c3974006b2',
-        generatedAt: 1700000000000,
+        generatedAt: baseHour + 1800_000,
         windowDays: 7,
-        totalMatches: 42,
+        totalMatches: 12,
+        completedMatches: 8,
+        inProgressMatches: 2,
         abortedMatches: 1,
-        abandonedMatches: 0,
+        abandonedMatches: 1,
         scrambledMatches: 5,
-        latestStartTime: 1700000000000,
+        latestStartTime: baseHour,
         uniqueGames: 12,
         uniquePlayers: 6,
-        playerHours: 3.5
+        playerHours: 3.5,
+        hourlyBuckets
       })
     }));
 
@@ -108,9 +121,36 @@ describe('ggp-website SPA', () => {
       </MemoryRouter>
     );
 
-    await waitFor(() => expect(screen.getByText('42')).toBeInTheDocument());
-    expect(screen.getByText(/90bd08a7df7b8113a45f1e537c1853c3974006b2/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('90bd08a7df7b8113a45f1e537c1853c3974006b2', { exact: false })).toBeInTheDocument());
     expect(container.textContent).not.toMatch(/App Engine|retired.*email/i);
+
+    // Chart card and legend pills with 7-day totals
+    expect(screen.getByRole('heading', { name: /Matches by Hour/i })).toBeInTheDocument();
+    const completedBtn = screen.getByRole('button', { name: /Completed\s*8/i });
+    const inProgressBtn = screen.getByRole('button', { name: /In progress\s*2/i });
+    const abandonedBtn = screen.getByRole('button', { name: /Abandoned\s*1/i });
+    const abortedBtn = screen.getByRole('button', { name: /Aborted\s*1/i });
+    expect(completedBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(inProgressBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(abandonedBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(abortedBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Toggle series and verify reset button
+    fireEvent.click(completedBtn);
+    expect(completedBtn).toHaveAttribute('aria-pressed', 'false');
+    const resetBtn = screen.getByRole('button', { name: /Show all/i });
+    fireEvent.click(resetBtn);
+    expect(completedBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: /Show all/i })).toBeNull();
+
+    // Keyboard inspection: ArrowRight selects first hour (3 completed), End selects last hour (8 total)
+    const chartSvg = screen.getByRole('img', { name: /Stacked bar chart of 168 hourly match counts/i });
+    fireEvent.keyDown(chartSvg, { key: 'ArrowRight' });
+    expect(screen.getByText('3 matches')).toBeInTheDocument();
+    fireEvent.keyDown(chartSvg, { key: 'End' });
+    expect(screen.getByText('8 matches')).toBeInTheDocument();
+    expect(screen.getByText(/Completed:/)).toBeInTheDocument();
+    expect(screen.getByText(/In progress:/)).toBeInTheDocument();
   });
 
   it('renders Docs hub, Developers, GDL diagrams, and Researchers pages with unified sidebar and live stats', async () => {
