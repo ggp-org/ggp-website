@@ -14,20 +14,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout ggp-website
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: ggp-website
           fetch-depth: 1
 
       - name: Checkout ggp-repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ggp-org/ggp-repository
           path: ggp-repository
           fetch-depth: 1
 
+      - name: Checkout ggp-appengine
+        uses: actions/checkout@v7
+        with:
+          repository: ggp-org/ggp-appengine
+          path: ggp-appengine
+          fetch-depth: 1
+
+      - name: Checkout ggp-tiltyard
+        uses: actions/checkout@v7
+        with:
+          repository: ggp-org/ggp-tiltyard
+          path: ggp-tiltyard
+          fetch-depth: 1
+
       - name: Set up Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -55,3 +69,6 @@ jobs:
             echo "Banned internal/infra jargon found in UI copy."
             exit 1
           fi
+
+      - name: Offline link audit
+        run: node ggp-appengine/tools/check-links.mjs

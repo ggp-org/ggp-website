@@ -430,13 +430,19 @@ describe('ggp-website SPA', () => {
       );
 
       await waitFor(() => expect(screen.getByText('Step 1 / 1')).toBeInTheDocument());
-      expect(screen.getByText('Auto-updating')).toBeInTheDocument();
-      expect(mockEventSourceUrls.some((u) => u.endsWith('/events/match/livekey123'))).toBe(true);
+      await waitFor(() => {
+        expect(screen.getByText('Auto-updating')).toBeInTheDocument();
+        expect(mockEventSourceUrls.some((u) => u.endsWith('/events/match/livekey123'))).toBe(true);
+        expect((sseListeners.update ?? []).length).toBeGreaterThan(0);
+      });
 
       // Simulate an SSE update arriving with a new move -> page auto-advances to Step 2 / 2
-      for (const cb of sseListeners.update ?? []) {
-        cb();
-      }
+      const { act } = await import('@testing-library/react');
+      act(() => {
+        for (const cb of sseListeners.update ?? []) {
+          cb();
+        }
+      });
 
       await waitFor(() => expect(screen.getByText('Step 2 / 2')).toBeInTheDocument());
       expect(screen.getByText('( place 2 2 )')).toBeInTheDocument();
@@ -576,6 +582,7 @@ describe('ggp-website SPA', () => {
       expect(rowsInitial[1]?.textContent).toContain('Connect Four');
 
       // Move arrives via SSE
+      await waitFor(() => expect((listeners.update ?? []).length).toBeGreaterThan(0));
       act(() => {
         for (const cb of listeners.update ?? []) {
           cb({
@@ -1639,10 +1646,17 @@ describe('ggp-website SPA', () => {
 
       // Complete match A and trigger SSE update on /events/match/mA
       matchACompleted = true;
+      await waitFor(() => {
+        const url = Array.from(streams.keys()).find((u) => u.endsWith('/events/match/mA'));
+        expect(url && (streams.get(url)?.update ?? []).length > 0).toBe(true);
+      });
+      const { act } = await import('@testing-library/react');
       const matchStreamUrl = Array.from(streams.keys()).find((u) => u.endsWith('/events/match/mA'))!;
-      for (const cb of streams.get(matchStreamUrl)?.update ?? []) {
-        cb(new MessageEvent('update', { data: '{}' }));
-      }
+      act(() => {
+        for (const cb of streams.get(matchStreamUrl)?.update ?? []) {
+          cb(new MessageEvent('update', { data: '{}' }));
+        }
+      });
 
       await waitFor(() => expect(screen.getByText('Alice wins!')).toBeInTheDocument());
       expect(screen.getByRole('heading', { level: 1, name: 'Tic Tac Toe' })).toBeInTheDocument();
@@ -1714,32 +1728,45 @@ describe('ggp-website SPA', () => {
       );
 
       // Push a newly started match via query SSE
+      const { act } = await import('@testing-library/react');
+      await waitFor(() => {
+        const url = Array.from(streams.keys()).find((u) => u.includes('/events/query/filter,recent,'));
+        expect(url && (streams.get(url)?.update ?? []).length > 0).toBe(true);
+      });
       const queryStreamUrl = Array.from(streams.keys()).find((u) => u.includes('/events/query/filter,recent,'))!;
-      for (const cb of streams.get(queryStreamUrl)?.update ?? []) {
-        cb(
-          new MessageEvent('update', {
-            data: JSON.stringify({
-              matchURL: 'https://matches.ggp.org/matches/solo1/',
-              matchId: 'tiltyard.reversi.1',
-              gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
-              playerNamesFromHost: ['SoloA', 'SoloB'],
-              isCompleted: false,
-              isAborted: false,
-              startTime: Date.now(),
-              lastUpdated: Date.now()
+      act(() => {
+        for (const cb of streams.get(queryStreamUrl)?.update ?? []) {
+          cb(
+            new MessageEvent('update', {
+              data: JSON.stringify({
+                matchURL: 'https://matches.ggp.org/matches/solo1/',
+                matchId: 'tiltyard.reversi.1',
+                gameMetaURL: 'https://games.ggp.org/base/games/reversi/v0/',
+                playerNamesFromHost: ['SoloA', 'SoloB'],
+                isCompleted: false,
+                isAborted: false,
+                startTime: Date.now(),
+                lastUpdated: Date.now()
+              })
             })
-          })
-        );
-      }
+          );
+        }
+      });
 
       await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Reversi' })).toBeInTheDocument());
 
       // Finish solo1 with no replacement match
       soloCompleted = true;
+      await waitFor(() => {
+        const url = Array.from(streams.keys()).find((u) => u.endsWith('/events/match/solo1'));
+        expect(url && (streams.get(url)?.update ?? []).length > 0).toBe(true);
+      });
       const matchStreamUrl = Array.from(streams.keys()).find((u) => u.endsWith('/events/match/solo1'))!;
-      for (const cb of streams.get(matchStreamUrl)?.update ?? []) {
-        cb(new MessageEvent('update', { data: '{}' }));
-      }
+      act(() => {
+        for (const cb of streams.get(matchStreamUrl)?.update ?? []) {
+          cb(new MessageEvent('update', { data: '{}' }));
+        }
+      });
 
       await waitFor(() => expect(screen.getByText('Draw')).toBeInTheDocument());
       await vi.advanceTimersByTimeAsync(10_000);
