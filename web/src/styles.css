@@ -2090,12 +2090,55 @@ dialog.ggp-shortcuts-dialog::backdrop {
   }
 
   /* Game Detail — Top Players: Player | Avg Score | Matches */
+  .ggp-game-players-table .ggp-table :is(th, td) {
+    padding: 0.3rem 0.3rem;
+  }
+
+  .ggp-game-players-table .ggp-table thead th {
+    padding-block: 0.28rem;
+    white-space: nowrap;
+  }
+
   .ggp-game-players-table .ggp-table :is(th, td):nth-child(n + 4) {
     display: none;
   }
 
   .ggp-game-players-table .ggp-table :is(th, td):nth-child(3) {
     padding-inline-end: 0.55rem;
+  }
+
+  .ggp-game-players-table .ggp-table tbody th {
+    font-size: 0.85rem;
+    font-weight: 500;
+  }
+
+  .ggp-game-players-table .ggp-player-inline {
+    display: flex;
+    max-inline-size: 100%;
+  }
+
+  .ggp-game-players-table .ggp-player-inline > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ggp-game-players-table .ggp-player-dot {
+    flex-shrink: 0;
+  }
+
+  .ggp-game-players-table .ggp-table tbody td:nth-child(2) {
+    color: var(--ggp-text);
+    font-weight: 600;
+  }
+
+  .ggp-game-players-table .ggp-sort-btn {
+    gap: 0.14rem;
+  }
+
+  .ggp-game-players-table .ggp-sort-icon {
+    inline-size: 0.62rem;
+    block-size: 0.62rem;
   }
 
   /* Game Detail — Recent Matches: Match (+ status pill + #id) | Date */
