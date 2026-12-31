@@ -2460,7 +2460,9 @@ dialog.ggp-shortcuts-dialog::backdrop {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   inline-size: 100%;
+  block-size: 100vh;
   block-size: 100dvh;
+  min-block-size: 100vh;
   min-block-size: 100dvh;
   overflow: hidden;
   background:
@@ -2794,6 +2796,10 @@ dialog.ggp-shortcuts-dialog::backdrop {
 }
 
 .ggp-live-tv-ticker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
   padding: 0.52rem clamp(0.85rem, 2vw, 1.75rem);
   background: rgba(9, 13, 22, 0.9);
   border-top: 1px solid rgba(148, 163, 184, 0.16);
@@ -2805,9 +2811,23 @@ dialog.ggp-shortcuts-dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 0.7rem;
+  min-inline-size: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.ggp-live-tv-hint {
+  flex-shrink: 0;
+  font-size: 0.78em;
+  color: #94a3b8;
+  white-space: nowrap;
+  opacity: 0.9;
+  transition: opacity 280ms ease;
+}
+
+.ggp-live-tv-hint.is-idle {
+  opacity: 0;
 }
 
 .ggp-live-tv-ticker-muted {
@@ -2983,6 +3003,32 @@ dialog.ggp-shortcuts-dialog::backdrop {
 
   .ggp-live-tv-board-frame {
     border-radius: 10px;
+  }
+
+  .ggp-live-tv-hint {
+    display: none;
+  }
+}
+
+/* TV / 10-foot safe area & bold remote focus outlines */
+@media (min-width: 1200px) {
+  .ggp-live-tv-hud {
+    padding-block-start: max(0.9rem, 2.2vh);
+    padding-inline: max(1.75rem, 3vw);
+  }
+
+  .ggp-live-tv-ticker {
+    padding-block-end: max(0.65rem, 2vh);
+    padding-inline: max(1.75rem, 3vw);
+  }
+
+  .ggp-live-tv-waiting {
+    padding: max(2rem, 3vh) max(2rem, 3vw);
+  }
+
+  .ggp-live-tv-btn:focus-visible {
+    outline: 3px solid #38bdf8;
+    outline-offset: 3px;
   }
 }
 

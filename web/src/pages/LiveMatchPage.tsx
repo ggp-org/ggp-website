@@ -42,6 +42,7 @@ import {
   isLiveCandidate,
   isLiveMatchStalled,
   pickNextCandidate,
+  pickPreviousCandidate,
   sortLiveCandidates,
   type LiveFullMatchJson
 } from './liveMatchSelection.js';
@@ -65,10 +66,37 @@ interface WakeLockSentinelLike {
 const MAX_RETAINED_CANDIDATES = 200;
 const FINISHED_RETENTION_MS = 5 * 60 * 1000;
 
+interface WebkitDocument extends Document {
+  webkitFullscreenElement?: Element | null;
+  webkitFullscreenEnabled?: boolean;
+  webkitExitFullscreen?: () => Promise<void> | void;
+}
+
+interface WebkitElement extends HTMLElement {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+}
+
+function getFullscreenElement(): Element | null {
+  if (typeof document === 'undefined') return null;
+  const doc = document as WebkitDocument;
+  return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+}
+
+function isFullscreenSupported(): boolean {
+  if (typeof document === 'undefined') return false;
+  const doc = document as WebkitDocument;
+  return doc.fullscreenEnabled !== false && doc.webkitFullscreenEnabled !== false;
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return Boolean(target.closest('button, a[href], input, textarea, select, [contenteditable="true"]'));
 }
 
 function pruneCandidateMap(map: Map<string, CondensedMatch>, nowMs: number): Map<string, CondensedMatch> {
@@ -108,25 +136,23 @@ function computeMatchSignature(match: LiveFullMatchJson | null): string {
   ].join(':');
 }
 
-function LiveHostSelect({ host, onSelect }: { host: string; onSelect: (nextHost: string) => void }) {
-  const isKnown = KNOWN_HOSTS.some((h) => h.slug === host.toLowerCase());
-  const value = isKnown ? host.toLowerCase() : host;
+function LiveHostButton({ host, onSelect }: { host: string; onSelect: (nextHost: string) => void }) {
+  const lower = host.toLowerCase();
+  const currentIdx = KNOWN_HOSTS.findIndex((h) => h.slug === lower);
+  const currentLabel = resolveHostLabel(host);
+  const nextHost =
+    KNOWN_HOSTS[(currentIdx >= 0 ? currentIdx + 1 : 0) % KNOWN_HOSTS.length] ??
+    KNOWN_HOSTS[0] ?? { slug: 'tiltyard', label: 'Tiltyard' };
   return (
-    <select
-      className="ggp-select ggp-live-tv-host-select"
-      aria-label="Select match host"
-      value={value}
-      onChange={(e) => onSelect(e.target.value)}
+    <button
+      type="button"
+      className="ggp-btn ggp-live-tv-btn"
+      aria-label={`Match host: ${currentLabel}. Activate to switch to ${nextHost.label}`}
+      title={`Switch host to ${nextHost.label}`}
+      onClick={() => onSelect(nextHost.slug)}
     >
-      {!isKnown ? (
-        <option value={host}>{resolveHostLabel(host)}</option>
-      ) : null}
-      {KNOWN_HOSTS.map((h) => (
-        <option key={h.slug} value={h.slug}>
-          {h.label}
-        </option>
-      ))}
-    </select>
+      <span>Host: {currentLabel}</span>
+    </button>
   );
 }
 
@@ -203,9 +229,8 @@ export function LiveMatchPage() {
   const [finishedAtMs, setFinishedAtMs] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [controlsIdle, setControlsIdle] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
-    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
-  );
+  const [autoAdvancePaused, setAutoAdvancePaused] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => Boolean(getFullscreenElement()));
   const [statusAnnouncement, setStatusAnnouncement] = useState('');
 
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -223,8 +248,7 @@ export function LiveMatchPage() {
   const lastAnnouncedKeyRef = useRef<string | null>(null);
   const lastAnnouncedPhaseRef = useRef<string>('');
 
-  const canFullscreen =
-    typeof document !== 'undefined' && document.fullscreenEnabled !== false;
+  const canFullscreen = isFullscreenSupported();
 
   const sortedCandidates = useMemo(
     () => sortLiveCandidates(candidatesMap.values(), stylesheetMap, nowMs, STALL_ROTATE_MS),
@@ -243,6 +267,11 @@ export function LiveMatchPage() {
 
   const nextManualCandidate = useMemo(
     () => pickNextCandidate(sortedCandidates, activeKey, 'manual'),
+    [sortedCandidates, activeKey]
+  );
+
+  const prevManualCandidate = useMemo(
+    () => pickPreviousCandidate(sortedCandidates, activeKey),
     [sortedCandidates, activeKey]
   );
 
@@ -717,7 +746,7 @@ export function LiveMatchPage() {
       return;
     }
 
-    if (phase === 'finished' && finishedAtMs !== null) {
+    if (phase === 'finished' && finishedAtMs !== null && !autoAdvancePaused) {
       const elapsed = nowMs - finishedAtMs;
       if (elapsed >= RESULT_MIN_HOLD_MS && nextAutoCandidate) {
         activateMatch(matchRowKey(nextAutoCandidate));
@@ -733,12 +762,13 @@ export function LiveMatchPage() {
     match,
     nowMs,
     finishedAtMs,
+    autoAdvancePaused,
     nextAutoCandidate,
     activateMatch,
     enterWaiting
   ]);
 
-  // Manual skip handler
+  // Manual skip & pause handlers
   const handleSkipNext = useCallback(() => {
     const target = phase === 'finished' ? nextAutoCandidate : nextManualCandidate;
     if (target) {
@@ -746,22 +776,52 @@ export function LiveMatchPage() {
     }
   }, [phase, nextAutoCandidate, nextManualCandidate, activateMatch]);
 
-  // Fullscreen management
+  const handleSkipPrev = useCallback(() => {
+    if (prevManualCandidate) {
+      activateMatch(matchRowKey(prevManualCandidate));
+    }
+  }, [prevManualCandidate, activateMatch]);
+
+  const toggleAutoAdvancePaused = useCallback(() => {
+    setAutoAdvancePaused((prev) => {
+      const next = !prev;
+      if (!next && phase === 'finished') {
+        setFinishedAtMs(Date.now());
+      }
+      setStatusAnnouncement(next ? 'Auto-advance paused.' : 'Auto-advance resumed.');
+      return next;
+    });
+  }, [phase]);
+
+  // Fullscreen management (with webkit fallback for older TV browsers)
   useEffect(() => {
     const onFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      setIsFullscreen(Boolean(getFullscreenElement()));
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
+    };
   }, []);
 
   const toggleFullscreen = useCallback(async () => {
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen?.();
+      const doc = document as WebkitDocument;
+      if (getFullscreenElement()) {
+        if (typeof doc.exitFullscreen === 'function') {
+          await doc.exitFullscreen();
+        } else {
+          await doc.webkitExitFullscreen?.();
+        }
       } else {
-        const target = rootRef.current ?? document.documentElement;
-        await target.requestFullscreen?.();
+        const target = (rootRef.current ?? document.documentElement) as WebkitElement;
+        if (typeof target.requestFullscreen === 'function') {
+          await target.requestFullscreen();
+        } else {
+          await target.webkitRequestFullscreen?.();
+        }
       }
     } catch {
       // Ignore fullscreen rejections (e.g. unsupported/gesture restrictions)
@@ -837,15 +897,55 @@ export function LiveMatchPage() {
     };
   }, [resetIdleTimer]);
 
-  // Keyboard shortcuts: N / ArrowRight -> next match, F -> toggle fullscreen
+  // TV remote & keyboard shortcuts:
+  // - Inside the toolbar: ArrowLeft/ArrowRight move focus between controls cleanly
+  // - Outside the toolbar: ArrowRight/N/ChannelUp/PageDown -> next, ArrowLeft/P/ChannelDown/PageUp -> previous
+  // - Space (outside interactive controls) / MediaPlayPause -> pause/resume auto-advance
+  // - F -> toggle fullscreen
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isEditableTarget(e.target)) return;
-      if (e.key === 'n' || e.key === 'N' || e.key === 'ArrowRight') {
+
+      const targetEl = e.target instanceof HTMLElement ? e.target : null;
+      const toolbar = targetEl?.closest('[role="toolbar"]') as HTMLElement | null;
+      if (toolbar && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+        const items = Array.from(toolbar.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]'));
+        const idx = targetEl ? items.indexOf(targetEl) : -1;
+        if (idx >= 0 && items.length > 1) {
+          e.preventDefault();
+          const delta = e.key === 'ArrowRight' ? 1 : -1;
+          items[(idx + delta + items.length) % items.length]?.focus();
+        }
+        return;
+      }
+
+      if (
+        e.key === 'n' ||
+        e.key === 'N' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'ChannelUp' ||
+        e.key === 'PageDown'
+      ) {
         if ((phase === 'finished' && nextAutoCandidate) || (phase === 'live' && nextManualCandidate)) {
           e.preventDefault();
           handleSkipNext();
+        }
+      } else if (
+        e.key === 'p' ||
+        e.key === 'P' ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'ChannelDown' ||
+        e.key === 'PageUp'
+      ) {
+        if ((phase === 'live' || phase === 'finished') && prevManualCandidate) {
+          e.preventDefault();
+          handleSkipPrev();
+        }
+      } else if (e.key === 'MediaPlayPause' || (e.key === ' ' && !isInteractiveTarget(e.target))) {
+        if (phase === 'live' || phase === 'finished') {
+          e.preventDefault();
+          toggleAutoAdvancePaused();
         }
       } else if (e.key === 'f' || e.key === 'F') {
         if (canFullscreen) {
@@ -856,7 +956,17 @@ export function LiveMatchPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, nextAutoCandidate, nextManualCandidate, handleSkipNext, canFullscreen, toggleFullscreen]);
+  }, [
+    phase,
+    nextAutoCandidate,
+    nextManualCandidate,
+    prevManualCandidate,
+    handleSkipNext,
+    handleSkipPrev,
+    toggleAutoAdvancePaused,
+    canFullscreen,
+    toggleFullscreen
+  ]);
 
   // Derived display metadata
   const activeGameMetaUrl = match?.gameMetaURL ?? activeCandidateMeta?.gameMetaURL;
@@ -942,8 +1052,8 @@ export function LiveMatchPage() {
         <div className="ggp-live-tv-waiting">
           <div className="ggp-live-tv-waiting-top">
             <span className="ggp-live-tv-host-pill">{hostLabel}</span>
-            <div className="ggp-live-tv-controls">
-              <LiveHostSelect host={host} onSelect={handleHostSelect} />
+            <div className="ggp-live-tv-controls" role="toolbar" aria-label="Live viewer controls">
+              <LiveHostButton host={host} onSelect={handleHostSelect} />
               {canFullscreen ? (
                 <button
                   type="button"
@@ -1029,6 +1139,15 @@ export function LiveMatchPage() {
                     {phase === 'finished' ? 'Next now →' : 'Next match →'}
                   </button>
                 ) : null}
+                <button
+                  type="button"
+                  className="ggp-btn ggp-live-tv-btn"
+                  aria-pressed={autoAdvancePaused}
+                  title="Pause or resume auto-advance (Space)"
+                  onClick={toggleAutoAdvancePaused}
+                >
+                  {autoAdvancePaused ? 'Resume' : 'Pause'}
+                </button>
                 {activeKey ? (
                   <Link
                     className="ggp-btn ggp-live-tv-btn"
@@ -1037,7 +1156,7 @@ export function LiveMatchPage() {
                     Details
                   </Link>
                 ) : null}
-                <LiveHostSelect host={host} onSelect={handleHostSelect} />
+                <LiveHostButton host={host} onSelect={handleHostSelect} />
                 <Link className="ggp-btn ggp-live-tv-btn" to={`/view/${encodeURIComponent(host)}/matches/`}>
                   Matches
                 </Link>
@@ -1144,10 +1263,20 @@ export function LiveMatchPage() {
                   {nextAutoCandidate ? (
                     <>
                       <span>
-                        {nextCountdownSec > 0
-                          ? `Next match in ${nextCountdownSec}s`
-                          : 'Switching to next match…'}
+                        {autoAdvancePaused
+                          ? 'Auto-advance paused'
+                          : nextCountdownSec > 0
+                            ? `Next match in ${nextCountdownSec}s`
+                            : 'Switching to next match…'}
                       </span>
+                      <button
+                        type="button"
+                        className="ggp-btn ggp-live-tv-btn"
+                        aria-pressed={autoAdvancePaused}
+                        onClick={toggleAutoAdvancePaused}
+                      >
+                        {autoAdvancePaused ? 'Resume' : 'Pause'}
+                      </button>
                       <button
                         type="button"
                         className="ggp-btn ggp-live-tv-btn ggp-live-tv-btn-accent"
@@ -1186,6 +1315,12 @@ export function LiveMatchPage() {
                 Starting position — waiting for first move
               </div>
             )}
+            <span
+              className={`ggp-live-tv-hint${controlsIdle ? ' is-idle' : ''}`}
+              aria-hidden="true"
+            >
+              ←/→ Switch · Space {autoAdvancePaused ? 'Resume' : 'Pause'} · F Fullscreen
+            </span>
           </footer>
         </>
       )}

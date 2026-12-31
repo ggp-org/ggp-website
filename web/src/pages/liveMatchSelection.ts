@@ -139,6 +139,19 @@ export function pickNextCandidate(
   return null;
 }
 
+export function pickPreviousCandidate(
+  sortedCandidates: CondensedMatch[],
+  currentKey: string | null
+): CondensedMatch | null {
+  if (sortedCandidates.length <= 1) return null;
+  if (!currentKey) return sortedCandidates[sortedCandidates.length - 1] ?? null;
+  const idx = sortedCandidates.findIndex((m) => matchRowKey(m) === currentKey);
+  if (idx >= 0) {
+    return sortedCandidates[(idx - 1 + sortedCandidates.length) % sortedCandidates.length] ?? null;
+  }
+  return sortedCandidates[sortedCandidates.length - 1] ?? null;
+}
+
 export function formatLastMoveTicker(
   match: LiveFullMatchJson,
   resolvedRoles: string[]

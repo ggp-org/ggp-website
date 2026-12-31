@@ -1,0 +1,23 @@
+{
+  "name": "GGP.org Live",
+  "short_name": "GGP Live",
+  "description": "Live General Game Playing matches on a big-screen viewer.",
+  "start_url": "/view/tiltyard/matches/live",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "theme_color": "#0c0d10",
+  "background_color": "#0c0d10",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/favicon.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    }
+  ]
+}

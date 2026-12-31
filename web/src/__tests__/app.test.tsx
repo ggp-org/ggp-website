@@ -1545,6 +1545,26 @@ describe('ggp-website SPA', () => {
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Connect Four' })).toBeInTheDocument());
     expect(screen.getByText('2 of 2 live')).toBeInTheDocument();
     expect(await screen.findByText('( drop 1 )')).toBeInTheDocument();
+
+    // ArrowLeft outside toolbar switches back to the first live match
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Tic Tac Toe' })).toBeInTheDocument());
+
+    // ArrowRight inside toolbar moves focus between controls instead of skipping the match
+    const pauseBtn = screen.getByRole('button', { name: 'Pause' });
+    pauseBtn.focus();
+    fireEvent.keyDown(pauseBtn, { key: 'ArrowRight' });
+    expect(screen.getByRole('heading', { level: 1, name: 'Tic Tac Toe' })).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(pauseBtn);
+
+    // Pause toggles cleanly to Resume
+    fireEvent.click(pauseBtn);
+    expect(screen.getByRole('button', { name: 'Resume' })).toHaveAttribute('aria-pressed', 'true');
+
+    // Host cycle button navigates to the next host without a native select popup
+    const hostBtn = screen.getByRole('button', { name: /Match host: Tiltyard/i });
+    fireEvent.click(hostBtn);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Match host: /i })).not.toHaveTextContent('Tiltyard'));
   });
 
   it('holds finished match for 7s before advancing to next live match via SSE updates', async () => {
