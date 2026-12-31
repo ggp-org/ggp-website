@@ -39,7 +39,11 @@ export function loadIdentitySdk(config: IdentitySdkConfig): Promise<LoadedSdk> {
     const app = existing ?? appMod.initializeApp(config, 'ggp-identity');
     const auth = authMod.getAuth(app);
     return { app, auth, authMod };
-  })();
+  })().catch((err) => {
+    cachedPromise = null;
+    cachedConfigKey = '';
+    throw err;
+  });
   return cachedPromise;
 }
 

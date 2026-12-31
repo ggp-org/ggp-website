@@ -72,3 +72,11 @@ jobs:
 
       - name: Offline link audit
         run: node ggp-appengine/tools/check-links.mjs
+
+      - name: Verify ggp-sandbox assets stay in sync
+        run: |
+          for file in ggp-sandbox.html ggp-sandbox.js; do
+            cmp -s "ggp-website/packages/ggp-ui/public/$file" "ggp-website/web/public/$file"
+            cmp -s "ggp-website/packages/ggp-ui/public/$file" "ggp-repository/ui/public/$file"
+            cmp -s "ggp-website/packages/ggp-ui/public/$file" "ggp-tiltyard/ui/public/$file"
+          done

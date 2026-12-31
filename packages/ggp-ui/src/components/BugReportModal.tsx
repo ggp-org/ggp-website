@@ -547,14 +547,16 @@ export function BugReportModal({
                 : 'No screenshots attached.'}
             </p>
             <div className="ggp-bug-actions">
-              <a
-                className="ggp-btn ggp-btn-primary"
-                href={createdIssue.issueUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                View issue #{createdIssue.issueNumber} on GitHub
-              </a>
+              {createdIssue.issueUrl.startsWith('https://github.com/') && (
+                <a
+                  className="ggp-btn ggp-btn-primary"
+                  href={createdIssue.issueUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  View issue #{createdIssue.issueNumber} on GitHub
+                </a>
+              )}
               <button type="button" className="ggp-btn" onClick={handleFileAnother}>
                 File another
               </button>
