@@ -32,6 +32,7 @@ export interface SandboxedBoardFrameProps {
 
 const DEFAULT_MIN_HEIGHT = 240;
 const DEFAULT_SANDBOX_URL = '/ggp-sandbox.html';
+const SUBMIT_INTERACTION_WINDOW_MS = 10_000;
 
 /**
  * Validates that a MessageEvent originated from the expected sandboxed iframe window,
@@ -81,9 +82,14 @@ export function SandboxedBoardFrame({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const pinnedOriginRef = useRef<unknown>(null);
   const readyRef = useRef<boolean>(false);
+  const lastInteractionAtRef = useRef<number>(0);
   const [height, setHeight] = useState<number>(minHeight);
 
   const sanitizedHtml = useMemo(() => sanitizeBoardHtml(html), [html]);
+
+  const markUserInteraction = useCallback(() => {
+    lastInteractionAtRef.current = Date.now();
+  }, []);
 
   const sendState = useCallback(() => {
     const win = iframeRef.current?.contentWindow;
@@ -104,7 +110,18 @@ export function SandboxedBoardFrame({
   useEffect(() => {
     pinnedOriginRef.current = null;
     readyRef.current = false;
+    lastInteractionAtRef.current = 0;
   }, [sandboxUrl]);
+
+  useEffect(() => {
+    const handleWindowBlur = () => {
+      if (iframeRef.current && document.activeElement === iframeRef.current) {
+        lastInteractionAtRef.current = Date.now();
+      }
+    };
+    window.addEventListener('blur', handleWindowBlur);
+    return () => window.removeEventListener('blur', handleWindowBlur);
+  }, []);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -124,6 +141,12 @@ export function SandboxedBoardFrame({
       ) {
         setHeight(Math.max(minHeight, Math.min(2000, Math.ceil(data.height) + 12)));
       } else if (data.type === 'ggp:submitMove' && typeof data.move === 'string') {
+        const hasFocus = Boolean(iframeRef.current && document.activeElement === iframeRef.current);
+        const recentlyInteracted =
+          lastInteractionAtRef.current > 0 && Date.now() - lastInteractionAtRef.current <= SUBMIT_INTERACTION_WINDOW_MS;
+        if (!hasFocus && !recentlyInteracted) {
+          return;
+        }
         if (onSubmitMove) {
           onSubmitMove(data.move);
         } else if (onSelectMove) {
@@ -165,6 +188,9 @@ export function SandboxedBoardFrame({
       referrerPolicy="no-referrer"
       src={sandboxUrl}
       onLoad={handleLoad}
+      onPointerDown={markUserInteraction}
+      onMouseEnter={markUserInteraction}
+      onFocus={markUserInteraction}
       style={fitMode === 'contain' ? undefined : { blockSize: `${height}px` }}
     />
   );
