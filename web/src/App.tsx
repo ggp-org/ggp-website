@@ -214,6 +214,8 @@ export function App() {
             <Route path="/view/:host/matches/" element={<MatchesPage />} />
             <Route path="/view/:host/matches/live" element={<LiveMatchPage />} />
             <Route path="/view/:host/matches/:matchId/" element={<MatchDetailPage />} />
+            <Route path="/live" element={<LiveRedirect />} />
+            <Route path="/live/" element={<LiveRedirect />} />
             <Route path="/view/:host/live/" element={<LiveRedirect />} />
             <Route path="/view/:host/players/" element={<PlayersPage />} />
             <Route path="/view/:host/players/:playerName/" element={<PlayersPage />} />

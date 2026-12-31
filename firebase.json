@@ -7,6 +7,18 @@
       "**/.*",
       "**/node_modules/**"
     ],
+    "redirects": [
+      {
+        "source": "/live",
+        "destination": "/view/tiltyard/matches/live",
+        "type": 302
+      },
+      {
+        "source": "/live/",
+        "destination": "/view/tiltyard/matches/live",
+        "type": 302
+      }
+    ],
     "rewrites": [
       {
         "source": "/view/**",
