@@ -2,7 +2,7 @@ import { classifyMatchError, getMatchLastActivityMs, getMatchLifecycleStatus } f
 import type { CondensedMatch } from './MatchesPage.js';
 import { matchRowKey } from './MatchesPage.js';
 
-export const RESULT_MIN_HOLD_MS = 7_000;
+export const RESULT_MIN_HOLD_MS = 3_000;
 export const RESULT_MAX_WAIT_MS = 30_000;
 export const STALL_ROTATE_MS = 8 * 60 * 1000;
 export const LIST_POLL_INTERVAL_MS = 10_000;

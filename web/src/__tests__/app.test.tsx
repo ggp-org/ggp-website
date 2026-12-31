@@ -1567,7 +1567,7 @@ describe('ggp-website SPA', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /Match host: /i })).not.toHaveTextContent('Tiltyard'));
   });
 
-  it('holds finished match for 7s before advancing to next live match via SSE updates', async () => {
+  it('holds finished match for 3s before advancing to next live match via SSE updates', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const now = Date.now();
@@ -1681,12 +1681,12 @@ describe('ggp-website SPA', () => {
       await waitFor(() => expect(screen.getByText('Alice wins!')).toBeInTheDocument());
       expect(screen.getByRole('heading', { level: 1, name: 'Tic Tac Toe' })).toBeInTheDocument();
 
-      // After 4s, still holding the finished match
-      await vi.advanceTimersByTimeAsync(4_000);
+      // After 2s, still holding the finished match
+      await vi.advanceTimersByTimeAsync(2_000);
       expect(screen.getByRole('heading', { level: 1, name: 'Tic Tac Toe' })).toBeInTheDocument();
 
-      // After 7s total, automatically advances to Hex
-      await vi.advanceTimersByTimeAsync(4_000);
+      // After 3s total, automatically advances to Hex
+      await vi.advanceTimersByTimeAsync(2_000);
       await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Hex' })).toBeInTheDocument());
     } finally {
       vi.useRealTimers();
@@ -1790,7 +1790,7 @@ describe('ggp-website SPA', () => {
 
       await waitFor(() => expect(screen.getByText('Draw')).toBeInTheDocument());
       await vi.advanceTimersByTimeAsync(10_000);
-      // Still holding final board past 7s because no replacement exists
+      // Still holding final board past 3s because no replacement exists
       expect(screen.getByRole('heading', { level: 1, name: 'Reversi' })).toBeInTheDocument();
 
       // After 30s total, transitions back to waiting screen
