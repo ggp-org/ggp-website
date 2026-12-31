@@ -2142,12 +2142,30 @@ dialog.ggp-shortcuts-dialog::backdrop {
   }
 
   /* Game Detail — Recent Matches: Match (+ status pill + #id) | Date */
+  .ggp-game-matches-table .ggp-table :is(th, td) {
+    padding: 0.3rem 0.3rem;
+  }
+
+  .ggp-game-matches-table .ggp-table thead th {
+    padding-block: 0.28rem;
+    white-space: nowrap;
+  }
+
   .ggp-game-matches-table .ggp-table :is(th, td):nth-child(2) {
     display: none;
   }
 
   .ggp-game-matches-table .ggp-table :is(th, td):nth-child(3) {
     padding-inline-end: 0.55rem;
+  }
+
+  .ggp-game-matches-table .ggp-match-game-link {
+    font-size: 0.85rem;
+    font-weight: 500;
+  }
+
+  .ggp-game-matches-table .ggp-player-dot {
+    flex-shrink: 0;
   }
 
   /* Shared mobile cell typography */
